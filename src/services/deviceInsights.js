@@ -1,0 +1,185 @@
+import { Capacitor, registerPlugin } from '@capacitor/core';
+
+const NativeDeviceInsights = registerPlugin('DeviceInsights');
+
+export function isDeviceInsightsAvailable() {
+  return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+}
+
+export async function checkUsagePermission() {
+  if (!isDeviceInsightsAvailable()) return { granted: false, unsupported: true };
+  try {
+    return await NativeDeviceInsights.checkUsagePermission();
+  } catch {
+    return { granted: false, error: true };
+  }
+}
+
+export async function openUsageSettings() {
+  if (!isDeviceInsightsAvailable()) return { opened: false, unsupported: true };
+  try {
+    return await NativeDeviceInsights.openUsageSettings();
+  } catch {
+    return { opened: false, error: true };
+  }
+}
+
+export async function getTodayUsageStats() {
+  if (!isDeviceInsightsAvailable()) {
+    return {
+      granted: false,
+      unsupported: true,
+      totalMinutes: 0,
+      nightMinutes: 0,
+      topApps: [],
+    };
+  }
+  try {
+    const res = await NativeDeviceInsights.getTodayUsageStats();
+    return {
+      granted: Boolean(res?.granted),
+      totalMinutes: Number(res?.totalMinutes) || 0,
+      nightMinutes: Number(res?.nightMinutes) || 0,
+      topApps: Array.isArray(res?.topApps) ? res.topApps : [],
+      queriedAt: res?.queriedAt || new Date().toISOString(),
+    };
+  } catch {
+    return {
+      granted: false,
+      totalMinutes: 0,
+      nightMinutes: 0,
+      topApps: [],
+    };
+  }
+}
+
+export async function checkMediaPermission() {
+  if (!isDeviceInsightsAvailable()) return { granted: false, unsupported: true };
+  try {
+    return await NativeDeviceInsights.checkMediaPermission();
+  } catch {
+    return { granted: false, error: true };
+  }
+}
+
+export async function openMediaSettings() {
+  if (!isDeviceInsightsAvailable()) return { opened: false, unsupported: true };
+  try {
+    return await NativeDeviceInsights.openMediaSettings();
+  } catch {
+    return { opened: false, error: true };
+  }
+}
+
+export async function getTodaySongs() {
+  if (!isDeviceInsightsAvailable()) {
+    return { granted: false, unsupported: true, songs: [], topSong: null };
+  }
+  try {
+    const res = await NativeDeviceInsights.getTodaySongs();
+    return {
+      granted: Boolean(res?.granted),
+      songs: Array.isArray(res?.songs) ? res.songs : [],
+      topSong: res?.topSong || null,
+    };
+  } catch {
+    return { granted: false, songs: [], topSong: null };
+  }
+}
+
+export function formatMinutesDisplay(totalMinutes) {
+  const m = Math.max(0, Math.round(Number(totalMinutes) || 0));
+  if (m < 60) return `${m} 分钟`;
+  const h = Math.floor(m / 60);
+  const rem = m % 60;
+  return rem > 0 ? `${h} 小时 ${rem} 分钟` : `${h} 小时`;
+}
+
+export function formatMinutesCompact(totalMinutes) {
+  const m = Math.max(0, Math.round(Number(totalMinutes) || 0));
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  const rem = m % 60;
+  return rem > 0 ? `${h}h${rem}m` : `${h}h`;
+}
+
+export function formatInsightsForPrompt(usageStats, dailySong) {
+  const parts = [];
+
+  if (usageStats && usageStats.granted && usageStats.totalMinutes > 0) {
+    const top3 = (usageStats.topApps || [])
+      .slice(0, 3)
+      .map((a) => `${a.appName}（${a.minutes}分钟）`)
+      .join('、');
+    parts.push(`- 今日屏幕使用总时长：${formatMinutesDisplay(usageStats.totalMinutes)}`);
+    if (top3) {
+      parts.push(`- 排名前 3 的高频应用：${top3}`);
+    }
+    if (usageStats.nightMinutes > 0) {
+      parts.push(`- 夜间 22:00 后刷屏时长：${formatMinutesDisplay(usageStats.nightMinutes)}`);
+    }
+  }
+
+  if (dailySong && dailySong.title?.trim()) {
+    const artist = dailySong.artist?.trim();
+    const countPart = dailySong.count > 1 ? `（今日循环播放 ${dailySong.count} 次）` : '';
+    parts.push(
+      `- 每日一歌：${dailySong.title.trim()}${artist ? ` - ${artist}` : ''}${countPart}`
+    );
+  }
+
+  return parts.join('\n');
+}
+
+// ===== 晚间充电邀请（原生 BroadcastReceiver）桥接 =====
+
+function restTimeToMinutes(restTime) {
+  const [h, m] = String(restTime || '23:00').split(':').map(Number);
+  const hh = Number.isNaN(h) ? 23 : Math.min(23, Math.max(0, h));
+  const mm = Number.isNaN(m) ? 0 : Math.min(59, Math.max(0, m));
+  return hh * 60 + mm;
+}
+
+export async function syncChargeInviteConfig({ enabled, restTime, theme, userName }) {
+  if (!isDeviceInsightsAvailable()) return { ok: false, unsupported: true };
+  try {
+    await NativeDeviceInsights.syncChargeInviteConfig({
+      enabled: Boolean(enabled),
+      restMinutes: restTimeToMinutes(restTime),
+      theme: theme === 'prts' ? 'prts' : 'minimal',
+      userName: userName || '',
+    });
+    return { ok: true };
+  } catch {
+    return { ok: false, error: true };
+  }
+}
+
+export async function markBroadcastGenerated(atMs) {
+  if (!isDeviceInsightsAvailable()) return { ok: false, unsupported: true };
+  try {
+    await NativeDeviceInsights.markBroadcastGenerated({ at: Number(atMs) || Date.now() });
+    return { ok: true };
+  } catch {
+    return { ok: false, error: true };
+  }
+}
+
+// 点击原生通知后请求前端切换到指定页面；返回取消订阅函数（网页环境下为空操作）
+export function onOpenTabRequest(callback) {
+  if (!isDeviceInsightsAvailable()) return () => {};
+  let handle = null;
+  let cancelled = false;
+  NativeDeviceInsights.addListener('openTab', (data) => {
+    if (data?.openTab) callback(data.openTab);
+  })
+    .then((h) => {
+      if (cancelled) h?.remove?.();
+      else handle = h;
+    })
+    .catch(() => {});
+  return () => {
+    cancelled = true;
+    handle?.remove?.();
+  };
+}

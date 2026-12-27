@@ -1,0 +1,15 @@
+node_modules
+dist
+.DS_Store
+*.local
+.vscode
+
+# Signing keys & secrets
+*.jks
+*.keystore
+.env
+.env.*
+
+# Build archives & OS files
+*.zip
+Thumbs.db
