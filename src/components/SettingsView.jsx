@@ -1543,7 +1543,7 @@ export function SettingsView({
                 <Music className="h-5 w-5" />
               </div>
             )}
-            <div className="text-sm font-semibold text-ink">晚间记录 · Evening Log</div>
+            <div className="text-sm font-semibold text-ink">晚间简报 · Evening Log</div>
             <p className="leading-relaxed text-ink-secondary">
               本软件由yyb82在Antigravity帮助下制作
             </p>
@@ -1642,7 +1642,7 @@ export function SettingsView({
       </SideDrawer>
 
       <p className="pb-2 text-center text-[11px] text-ink-muted">
-        Phase 2 · localStorage + IndexedDB 本地存储 · 预留 Capacitor Android 打包结构
+        v1.0 · 本地优先存储（localStorage + IndexedDB）
       </p>
     </div>
   );

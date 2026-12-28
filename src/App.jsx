@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { BookOpen, CalendarClock, PenLine, Radio, Settings } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, BookOpen, CalendarClock, Download, PenLine, Radio, Settings } from 'lucide-react';
 import { ThemeToggle } from './components/ThemeToggle';
 import { RhodesMark } from './components/RhodesMark';
 import { OnboardingWizard } from './components/OnboardingWizard';
@@ -13,7 +13,10 @@ import { getTodayKey } from './utils/date';
 import { buildScheduleContext } from './utils/calendarEvents';
 import { enrichEntryMemory } from './utils/memory';
 import { clearAudioCache, pruneCachedAudio } from './utils/audioCache';
-import { scheduleTomorrowMorningNotification } from './services/morningNotification';
+import {
+  cancelMorningNotification,
+  scheduleTomorrowMorningNotification,
+} from './services/morningNotification';
 import { CapsuleDrawer } from './components/CapsuleDrawer';
 import { fetchWeather, isWeatherCacheFresh } from './services/weatherApi';
 import { generateAutoDiaryWithApi } from './services/broadcastApi';
@@ -22,20 +25,34 @@ import { clearAllCapsuleAudio, getDueCapsules } from './utils/capsuleStore';
 import {
   checkMediaPermission,
   checkUsagePermission,
+  clearNativeDeviceData,
+  exitNativeApp,
   getTodaySongs,
   getTodayUsageStats,
   isDeviceInsightsAvailable,
   markBroadcastGenerated,
+  onNativeBackButton,
   onOpenTabRequest,
   syncChargeInviteConfig,
 } from './services/deviceInsights';
 import { useAmbientAudio } from './hooks/useAmbientAudio';
+import { useBackHandler } from './hooks/useBackHandler';
+import {
+  attachWebBackBridge,
+  BACK_PRIORITY,
+  dispatchBackNavigation,
+} from './utils/backNavigation';
 import {
   clearAllStorage,
+  clearCorruptedBackup,
+  clearDraftEntry,
   createDefaultState,
   createEmptyEntry,
+  exportRawLocalStorageBackup,
   getAllPersonas,
-  loadState,
+  loadDraftEntry,
+  loadInitialState,
+  saveDraftEntry,
   saveState,
   scaleStatusValue,
 } from './utils/storage';
@@ -48,31 +65,97 @@ const NAV_ITEMS = [
   { id: 'settings', label: '设置', prts: '终端设定', code: 'CFG', icon: Settings },
 ];
 
-export default function App() {
-  const [state, setState] = useState(() => loadState());
-  const [activeTab, setActiveTab] = useState('record');
-  const [todayKey, setTodayKey] = useState(() => getTodayKey());
-  const [editingDate, setEditingDate] = useState(() => getTodayKey());
-  const [draftEntry, setDraftEntry] = useState(() => {
-    const initial = loadState();
-    const today = getTodayKey();
-    const existing = initial.entries[today];
-    if (existing) {
-      const targetMax = initial.theme === 'prts' ? 135 : 100;
+function buildInitialDraft(initialState, today) {
+  const targetMax = initialState.theme === 'prts' ? 135 : 100;
+  const existing = initialState.entries?.[today];
+  const savedDraft = loadDraftEntry();
+
+  if (savedDraft && savedDraft.date === today && savedDraft.entry) {
+    const existingUpdatedAt = existing?.updatedAt ? Date.parse(existing.updatedAt) : 0;
+    const draftSavedAt = Number(savedDraft.savedAt) || 0;
+    if (!existing || (draftSavedAt > 0 && draftSavedAt > existingUpdatedAt)) {
       return {
+        entry: {
+          ...createEmptyEntry(today, initialState.theme),
+          ...savedDraft.entry,
+          date: today,
+          statusValue: scaleStatusValue(
+            savedDraft.entry.statusValue,
+            savedDraft.entry.statusMax || 100,
+            targetMax
+          ),
+          statusMax: targetMax,
+        },
+        restored: true,
+      };
+    }
+  }
+
+  if (existing) {
+    return {
+      entry: {
         ...existing,
         statusValue: scaleStatusValue(existing.statusValue, existing.statusMax || 100, targetMax),
         statusMax: targetMax,
-      };
-    }
-    return createEmptyEntry(today, initial.theme);
+      },
+      restored: false,
+    };
+  }
+
+  return { entry: createEmptyEntry(today, initialState.theme), restored: false };
+}
+
+export default function App() {
+  const [initialBoot] = useState(() => {
+    const boot = loadInitialState();
+    const today = getTodayKey();
+    const draftInit = buildInitialDraft(boot.state, today);
+    return { ...boot, today, draftInit };
   });
+
+  const [state, setState] = useState(initialBoot.state);
+  const [corruptedState, setCorruptedState] = useState(() => ({
+    active: initialBoot.corrupted,
+    backupKey: initialBoot.corruptedBackupKey,
+    error: initialBoot.corruptedError,
+    exported: false,
+  }));
+  const [tabStack, setTabStack] = useState(['record']);
+  const activeTab = tabStack[tabStack.length - 1];
+  const [cameFromHistory, setCameFromHistory] = useState(false);
+  const lastBackAtRef = useRef(0);
+  const exitToastTimerRef = useRef(null);
+  const [exitToastVisible, setExitToastVisible] = useState(false);
+
+  const navigateTab = useCallback((nextTab, { keepHistoryOrigin = false } = {}) => {
+    if (nextTab === 'record' && !keepHistoryOrigin) {
+      setCameFromHistory(false);
+    }
+    setTabStack((prev) => {
+      const current = prev[prev.length - 1];
+      if (current === nextTab) return prev;
+      if (nextTab === 'record') return ['record'];
+      const filtered = prev.filter((t) => t !== nextTab);
+      return [...filtered, nextTab];
+    });
+  }, []);
+
+  const popTab = useCallback(() => {
+    setTabStack((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev));
+  }, []);
+
+  const [todayKey, setTodayKey] = useState(initialBoot.today);
+  const [editingDate, setEditingDate] = useState(initialBoot.today);
+  const [draftEntry, setDraftEntry] = useState(initialBoot.draftInit.entry);
+  const [draftRestored, setDraftRestored] = useState(initialBoot.draftInit.restored);
+  const draftDirtyRef = useRef(false);
   const [savedFlash, setSavedFlash] = useState(false);
   const [openAnniversaryFlag, setOpenAnniversaryFlag] = useState(false);
   const [isVoiceActive, setIsVoiceActive] = useState(false);
   const [storageWarning, setStorageWarning] = useState(false);
   const [zeroInputLoading, setZeroInputLoading] = useState(false);
   const [autoBroadcastSignal, setAutoBroadcastSignal] = useState(0);
+  const [stopAudioSignal, setStopAudioSignal] = useState(0);
   const [capsuleDrawerOpen, setCapsuleDrawerOpen] = useState(false);
 
   // Lift ambient audio to App so it keeps playing smoothly across tab switches
@@ -100,23 +183,11 @@ export default function App() {
         const wasOnPreviousToday = editingDate === todayKey;
         setTodayKey(current);
         if (wasOnPreviousToday) {
+          draftDirtyRef.current = false;
+          const draftInit = buildInitialDraft(state, current);
           setEditingDate(current);
-          setDraftEntry((prev) => {
-            if (prev.date === current) return prev;
-            const existing = state.entries[current];
-            const targetMax = state.theme === 'prts' ? 135 : 100;
-            return existing
-              ? {
-                  ...existing,
-                  statusValue: scaleStatusValue(
-                    existing.statusValue,
-                    existing.statusMax || 100,
-                    targetMax
-                  ),
-                  statusMax: targetMax,
-                }
-              : createEmptyEntry(current, state.theme);
-          });
+          setDraftEntry((prev) => (prev.date === current ? prev : draftInit.entry));
+          setDraftRestored(draftInit.restored);
         }
       }
     };
@@ -140,13 +211,25 @@ export default function App() {
     }
   }, [state.theme]);
 
-  // Persist state to localStorage with quota error notice
+  // Persist state to localStorage with quota error notice (blocked while corrupted state awaits user action)
   useEffect(() => {
+    if (corruptedState.active) return;
     const res = saveState(state);
-    if (res && res.quotaExceeded) {
+    if (res && res.ok) {
+      setStorageWarning(false);
+    } else if (res && res.quotaExceeded) {
       setStorageWarning(true);
     }
-  }, [state]);
+  }, [state, corruptedState.active]);
+
+  // Debounced auto-save for unsaved diary draft so mobile background kills never wipe in-progress text
+  useEffect(() => {
+    if (corruptedState.active || !draftDirtyRef.current) return undefined;
+    const timer = setTimeout(() => {
+      saveDraftEntry(editingDate, draftEntry);
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [draftEntry, editingDate, corruptedState.active]);
 
   const personas = useMemo(
     () => getAllPersonas(state.customPersonas),
@@ -230,7 +313,7 @@ export default function App() {
 
   const handleOpenAnniversaries = () => {
     setOpenAnniversaryFlag(true);
-    setActiveTab('schedule');
+    navigateTab('schedule');
   };
 
   const handleSyncInsights = useCallback(({ usageStats, songsData }) => {
@@ -311,9 +394,46 @@ export default function App() {
   // 点击原生通知后直接打开播报页
   useEffect(() => {
     return onOpenTabRequest((tab) => {
-      if (tab === 'broadcast') setActiveTab('broadcast');
+      if (tab === 'broadcast') navigateTab('broadcast');
     });
+  }, [navigateTab]);
+
+  // 统一接入系统返回键/手势：Android 原生走 OnBackPressedCallback，Web/PWA 走 History 哨兵
+  useEffect(() => {
+    if (isDeviceInsightsAvailable()) {
+      return onNativeBackButton(() => {
+        const { handled } = dispatchBackNavigation();
+        if (handled) return;
+
+        const now = Date.now();
+        if (now - lastBackAtRef.current < 2000) {
+          if (exitToastTimerRef.current) {
+            clearTimeout(exitToastTimerRef.current);
+            exitToastTimerRef.current = null;
+          }
+          setExitToastVisible(false);
+          exitNativeApp();
+          return;
+        }
+        lastBackAtRef.current = now;
+        setExitToastVisible(true);
+        if (exitToastTimerRef.current) clearTimeout(exitToastTimerRef.current);
+        exitToastTimerRef.current = setTimeout(() => {
+          setExitToastVisible(false);
+          exitToastTimerRef.current = null;
+        }, 2000);
+      });
+    }
+
+    return attachWebBackBridge();
   }, []);
+
+  useEffect(
+    () => () => {
+      if (exitToastTimerRef.current) clearTimeout(exitToastTimerRef.current);
+    },
+    []
+  );
 
   const handleScheduleMorningPush = useCallback(
     async (overrides = {}) => {
@@ -374,7 +494,25 @@ export default function App() {
   };
 
   const handleUpdateDraft = (patch) => {
+    draftDirtyRef.current = true;
     setDraftEntry((prev) => ({ ...prev, ...patch }));
+  };
+
+  const handleDiscardDraft = () => {
+    draftDirtyRef.current = false;
+    clearDraftEntry();
+    setDraftRestored(false);
+    const existing = state.entries[editingDate];
+    const targetMax = state.theme === 'prts' ? 135 : 100;
+    setDraftEntry(
+      existing
+        ? {
+            ...existing,
+            statusValue: scaleStatusValue(existing.statusValue, existing.statusMax || 100, targetMax),
+            statusMax: targetMax,
+          }
+        : createEmptyEntry(editingDate, state.theme)
+    );
   };
 
   const handleSaveEntry = () => {
@@ -387,6 +525,9 @@ export default function App() {
       updatedAt: new Date().toISOString(),
     };
     const finalized = enrichEntryMemory(baseEntry);
+    draftDirtyRef.current = false;
+    clearDraftEntry();
+    setDraftRestored(false);
     setDraftEntry(finalized);
     setState((prev) => ({
       ...prev,
@@ -411,6 +552,11 @@ export default function App() {
         updatedAt: new Date().toISOString(),
       };
       const finalized = enrichEntryMemory(baseEntry);
+      if (targetDate === editingDate) {
+        draftDirtyRef.current = false;
+        clearDraftEntry();
+        setDraftRestored(false);
+      }
       setDraftEntry((prev) => (prev.date === targetDate ? finalized : prev));
       setState((prev) => ({
         ...prev,
@@ -514,7 +660,7 @@ export default function App() {
       setEditingDate(today);
       setDraftEntry(nextEntry);
       handleCommitEntry(nextEntry);
-      setActiveTab('broadcast');
+      navigateTab('broadcast');
       setAutoBroadcastSignal((n) => n + 1);
     } finally {
       setZeroInputLoading(false);
@@ -555,35 +701,49 @@ export default function App() {
     const existing = state.entries[dateKey];
     if (existing) {
       const targetMax = state.theme === 'prts' ? 135 : 100;
+      draftDirtyRef.current = false;
+      setDraftRestored(false);
+      setCameFromHistory(true);
       setEditingDate(dateKey);
       setDraftEntry({
         ...existing,
         statusValue: scaleStatusValue(existing.statusValue, existing.statusMax || 100, targetMax),
         statusMax: targetMax,
       });
-      setActiveTab('record');
+      navigateTab('record', { keepHistoryOrigin: true });
     }
   };
 
-  const handleBackToToday = () => {
+  const handleBackToToday = useCallback(() => {
     const today = getTodayKey();
-    const existing = state.entries[today];
-    const targetMax = state.theme === 'prts' ? 135 : 100;
+    draftDirtyRef.current = false;
+    setCameFromHistory(false);
+    const draftInit = buildInitialDraft(state, today);
     setEditingDate(today);
-    setDraftEntry(
-      existing
-        ? {
-            ...existing,
-            statusValue: scaleStatusValue(
-              existing.statusValue,
-              existing.statusMax || 100,
-              targetMax
-            ),
-            statusMax: targetMax,
-          }
-        : createEmptyEntry(today, state.theme)
-    );
-  };
+    setDraftEntry(draftInit.entry);
+    setDraftRestored(draftInit.restored);
+  }, [state]);
+
+  const handleBackFromPastDate = useCallback(() => {
+    const returnToHistory = cameFromHistory;
+    handleBackToToday();
+    if (returnToHistory) {
+      navigateTab('history');
+    }
+  }, [cameFromHistory, handleBackToToday, navigateTab]);
+
+  const isMainShellActive = state.onboardingCompleted && !corruptedState.active;
+  const isEditingPastDate = isMainShellActive && activeTab === 'record' && editingDate !== todayKey;
+
+  useBackHandler(isEditingPastDate, handleBackFromPastDate, {
+    priority: BACK_PRIORITY.SUBVIEW,
+    depth: cameFromHistory ? 2 : 1,
+  });
+
+  useBackHandler(isMainShellActive && tabStack.length > 1, popTab, {
+    priority: BACK_PRIORITY.TAB,
+    depth: Math.max(0, tabStack.length - 1),
+  });
 
   const handleDeleteEntry = (dateKey) => {
     setState((prev) => {
@@ -592,6 +752,9 @@ export default function App() {
       return { ...prev, entries: copy };
     });
     if (dateKey === editingDate) {
+      draftDirtyRef.current = false;
+      clearDraftEntry();
+      setDraftRestored(false);
       setDraftEntry(createEmptyEntry(dateKey, state.theme));
     }
   };
@@ -637,6 +800,10 @@ export default function App() {
   };
 
   const handleRestoreBackup = (normalizedState) => {
+    draftDirtyRef.current = false;
+    clearDraftEntry();
+    setDraftRestored(false);
+    setStopAudioSignal((n) => n + 1);
     setState((prev) => ({
       ...normalizedState,
       capsules: normalizedState.capsules?.length ? normalizedState.capsules : prev.capsules || [],
@@ -661,15 +828,22 @@ export default function App() {
   };
 
   const handleResetAll = () => {
+    draftDirtyRef.current = false;
+    setDraftRestored(false);
+    setStorageWarning(false);
+    setStopAudioSignal((n) => n + 1);
     clearAllStorage();
     clearAudioCache();
     clearAllCapsuleAudio();
+    cancelMorningNotification();
+    clearNativeDeviceData();
     const fresh = createDefaultState();
     setState(fresh);
     const today = getTodayKey();
     setEditingDate(today);
     setDraftEntry(createEmptyEntry(today, fresh.theme));
-    setActiveTab('record');
+    setCapsuleDrawerOpen(false);
+    navigateTab('record');
   };
 
   // Always feed TODAY's entry to BroadcastView so viewing/editing a past archived diary
@@ -688,9 +862,77 @@ export default function App() {
     return createEmptyEntry(todayKey, state.theme);
   }, [editingDate, todayKey, draftEntry, state.entries, state.theme]);
 
+  const exitToastNode = exitToastVisible ? (
+    <div
+      role="status"
+      aria-live="polite"
+      className="pointer-events-none fixed bottom-24 left-1/2 z-[60] -translate-x-1/2 whitespace-nowrap rounded-full border border-line bg-card-elevated/95 px-4 py-2 text-xs text-ink shadow-lg backdrop-blur-md animate-soft-in"
+    >
+      {state.theme === 'prts' ? '再按一次返回退出终端' : '再按一次返回退出应用'}
+    </div>
+  ) : null;
+
+  if (corruptedState.active) {
+    return (
+      <div className="app-shell flex min-h-[100dvh] flex-col items-center justify-center px-5 py-10">
+        {exitToastNode}
+        <div className="surface-card w-full space-y-4 p-5 text-xs">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-danger" />
+            <div className="space-y-1">
+              <h1 className="text-base font-semibold text-ink">检测到本地存储数据异常</h1>
+              <p className="leading-relaxed text-ink-secondary">
+                为了防止覆盖你的历史日记，应用已暂停自动写入并保留了原始数据副本。建议先导出原始数据，再选择初始化。
+              </p>
+            </div>
+          </div>
+
+          {corruptedState.error && (
+            <div className="rounded-xl bg-card-elevated px-3 py-2 font-mono text-[11px] leading-relaxed text-ink-muted break-all">
+              {corruptedState.error}
+            </div>
+          )}
+
+          {corruptedState.exported && (
+            <div className="rounded-lg bg-ok/10 px-3 py-2 text-ok">
+              已导出原始损坏数据文件，请妥善保存以便后续修复。
+            </div>
+          )}
+
+          <div className="space-y-2 pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                const ok = exportRawLocalStorageBackup(corruptedState.backupKey);
+                if (ok) {
+                  setCorruptedState((prev) => ({ ...prev, exported: true }));
+                }
+              }}
+              className="theme-btn-primary flex w-full items-center justify-center gap-2 py-2.5 text-xs"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>导出原始损坏数据</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                clearCorruptedBackup(corruptedState.backupKey);
+                setCorruptedState({ active: false, backupKey: null, error: null, exported: false });
+              }}
+              className="theme-btn-ghost w-full py-2.5 text-xs text-danger"
+            >
+              忽略并初始化为默认状态
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (!state.onboardingCompleted) {
     return (
       <div>
+        {exitToastNode}
         <OnboardingWizard
           theme={state.theme}
           userName={state.userName}
@@ -723,15 +965,45 @@ export default function App() {
   return (
     <div className="app-shell flex flex-col">
       {storageWarning && (
-        <div className="flex items-center justify-between gap-2 bg-danger/15 px-4 py-2 text-[11px] text-danger">
-          <span>本地存储空间已接近上限，建议导出备份或删减部分自定义头像。</span>
-          <button
-            type="button"
-            onClick={() => setStorageWarning(false)}
-            className="shrink-0 underline"
-          >
-            知道了
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-danger/15 px-4 py-2 text-[11px] text-danger">
+          <span>本地存储空间不足，当前改动可能未保存，建议立即导出备份。</span>
+          <div className="flex items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => exportRawLocalStorageBackup()}
+              className="font-medium underline"
+            >
+              导出备份
+            </button>
+            <button
+              type="button"
+              onClick={() => setStorageWarning(false)}
+              className="underline opacity-80"
+            >
+              知道了
+            </button>
+          </div>
+        </div>
+      )}
+      {draftRestored && activeTab === 'record' && (
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-accent-soft px-4 py-2 text-[11px] text-accent">
+          <span>已自动恢复上次未保存的草稿。</span>
+          <div className="flex items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={handleDiscardDraft}
+              className="underline opacity-85 hover:opacity-100"
+            >
+              丢弃草稿
+            </button>
+            <button
+              type="button"
+              onClick={() => setDraftRestored(false)}
+              className="font-medium underline"
+            >
+              知道了
+            </button>
+          </div>
         </div>
       )}
       {/* Sticky Minimal Top Header */}
@@ -752,7 +1024,7 @@ export default function App() {
                 </div>
               </>
             ) : (
-              <span className="text-sm font-medium tracking-wide text-ink">晚间记录</span>
+              <span className="text-sm font-medium tracking-wide text-ink">晚间简报</span>
             )}
           </div>
 
@@ -783,9 +1055,9 @@ export default function App() {
             onSaveEntry={handleSaveEntry}
             onAddBodyTag={handleAddBodyTag}
             onToggleSchedule={handleToggleSchedule}
-            onGoSchedule={() => setActiveTab('schedule')}
+            onGoSchedule={() => navigateTab('schedule')}
             onOpenAnniversaries={handleOpenAnniversaries}
-            onGoBroadcast={() => setActiveTab('broadcast')}
+            onGoBroadcast={() => navigateTab('broadcast')}
             onBackToToday={handleBackToToday}
             savedFlash={savedFlash}
           />
@@ -825,6 +1097,7 @@ export default function App() {
             ambient={ambient}
             dueCapsules={dueCapsules}
             autoGenerateSignal={autoBroadcastSignal}
+            stopAudioSignal={stopAudioSignal}
             deviceInsights={state.deviceInsights}
             flipToMuteEnabled={state.flipToMuteEnabled !== false}
             easterEggUnlocked={Boolean(state.easterEggUnlocked)}
@@ -851,10 +1124,10 @@ export default function App() {
             onScheduleMorningPush={handleScheduleMorningPush}
             onSyncInsights={handleSyncInsights}
             onToggleSchedule={handleToggleSchedule}
-            onGoSchedule={() => setActiveTab('schedule')}
+            onGoSchedule={() => navigateTab('schedule')}
             onOpenCapsules={() => setCapsuleDrawerOpen(true)}
             onAddBroadcast={handleAddBroadcast}
-            onGoSettings={() => setActiveTab('settings')}
+            onGoSettings={() => navigateTab('settings')}
           />
         </div>
 
@@ -973,7 +1246,7 @@ export default function App() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setActiveTab(item.id)}
+                onClick={() => navigateTab(item.id)}
                 className={`relative flex flex-col items-center justify-center gap-1 py-2 text-[11px] transition-colors ${
                   active ? 'text-accent' : 'text-ink-muted hover:text-ink-secondary'
                 }`}
@@ -990,6 +1263,7 @@ export default function App() {
           })}
         </div>
       </nav>
+      {exitToastNode}
     </div>
   );
 }

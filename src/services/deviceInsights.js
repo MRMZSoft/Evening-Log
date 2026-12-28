@@ -165,6 +165,16 @@ export async function markBroadcastGenerated(atMs) {
   }
 }
 
+export async function clearNativeDeviceData() {
+  if (!isDeviceInsightsAvailable()) return { ok: false, unsupported: true };
+  try {
+    await NativeDeviceInsights.clearNativeData();
+    return { ok: true };
+  } catch {
+    return { ok: false, error: true };
+  }
+}
+
 // 点击原生通知后请求前端切换到指定页面；返回取消订阅函数（网页环境下为空操作）
 export function onOpenTabRequest(callback) {
   if (!isDeviceInsightsAvailable()) return () => {};
@@ -182,4 +192,34 @@ export function onOpenTabRequest(callback) {
     cancelled = true;
     handle?.remove?.();
   };
+}
+
+// 监听 Android 系统返回键/手势（由 MainActivity OnBackPressedCallback 派发）
+export function onNativeBackButton(callback) {
+  if (!isDeviceInsightsAvailable()) return () => {};
+  let handle = null;
+  let cancelled = false;
+  NativeDeviceInsights.addListener('backButton', () => {
+    callback?.();
+  })
+    .then((h) => {
+      if (cancelled) h?.remove?.();
+      else handle = h;
+    })
+    .catch(() => {});
+  return () => {
+    cancelled = true;
+    handle?.remove?.();
+  };
+}
+
+// 根页面二次确认返回时退出 Android Activity
+export async function exitNativeApp() {
+  if (!isDeviceInsightsAvailable()) return { ok: false, unsupported: true };
+  try {
+    await NativeDeviceInsights.exitApp();
+    return { ok: true };
+  } catch {
+    return { ok: false, error: true };
+  }
 }

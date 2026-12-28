@@ -93,16 +93,22 @@ export function PersonaManager({
   const [formRules, setFormRules] = useState('');
   const [formSamples, setFormSamples] = useState('');
 
-  const handleDownloadTemplate = () => {
-    const blob = new Blob([JSON.stringify(PERSONA_JSON_TEMPLATE, null, 2)], {
+  const triggerJsonDownload = (data, filename) => {
+    const blob = new Blob([JSON.stringify(data, null, 2)], {
       type: 'application/json;charset=utf-8',
     });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'persona-template.json';
+    a.download = filename;
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const handleDownloadTemplate = () => {
+    triggerJsonDownload(PERSONA_JSON_TEMPLATE, 'persona-template.json');
   };
 
   const handleExportPersona = (persona) => {
@@ -112,15 +118,7 @@ export function PersonaManager({
       rules: persona.rules || [],
       sampleLines: persona.sampleLines || [],
     };
-    const blob = new Blob([JSON.stringify(clean, null, 2)], {
-      type: 'application/json;charset=utf-8',
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `persona-${persona.shortName || 'style'}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    triggerJsonDownload(clean, `persona-${persona.shortName || 'style'}.json`);
   };
 
   const handleFileChange = async (e) => {

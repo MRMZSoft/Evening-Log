@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
 import { BookOpen, Footprints, Grid, List, MoonStar, Trash2 } from 'lucide-react';
 import { RecordWall } from './RecordWall';
+import { SideDrawer } from './SideDrawer';
 import { formatDateDisplay, formatTimeShort } from '../utils/date';
 
 export function HistoryView({ theme, entries, onSelectEntry, onDeleteEntry }) {
   const isPrts = theme === 'prts';
   const [mode, setMode] = useState('wall'); // 'wall' | 'list'
+  const [pendingDeleteItem, setPendingDeleteItem] = useState(null);
   const sorted = Object.values(entries || {}).sort((a, b) =>
     String(b.date || '').localeCompare(String(a.date || ''))
   );
@@ -86,7 +88,7 @@ export function HistoryView({ theme, entries, onSelectEntry, onDeleteEntry }) {
                     </span>
                     <button
                       type="button"
-                      onClick={() => onDeleteEntry(item.date)}
+                      onClick={() => setPendingDeleteItem(item)}
                       className="p-1 text-ink-muted transition-colors hover:text-danger"
                       aria-label="删除此条记录"
                     >
@@ -151,6 +153,50 @@ export function HistoryView({ theme, entries, onSelectEntry, onDeleteEntry }) {
           })}
         </div>
       )}
+
+      <SideDrawer
+        open={Boolean(pendingDeleteItem)}
+        onClose={() => setPendingDeleteItem(null)}
+        title="删除此篇晚间记录"
+        subtitle={isPrts ? 'DELETE LOG // 档案清除' : '确认删除'}
+      >
+        {pendingDeleteItem && (
+          <div className="space-y-4 text-xs">
+            <p className="leading-relaxed text-ink-secondary">
+              确定要永久删除{' '}
+              <span className="font-medium text-ink">
+                {formatDateDisplay(pendingDeleteItem.date, theme)}
+              </span>{' '}
+              的记录吗？此操作无法撤销。
+            </p>
+            {(pendingDeleteItem.summary || pendingDeleteItem.diary?.trim()) && (
+              <div className="rounded-xl bg-card-elevated p-3 text-[11px] leading-relaxed text-ink-secondary">
+                {(pendingDeleteItem.diary?.trim() || pendingDeleteItem.summary).slice(0, 120)}
+                {(pendingDeleteItem.diary?.trim() || pendingDeleteItem.summary).length > 120
+                  ? '…'
+                  : ''}
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                onDeleteEntry(pendingDeleteItem.date);
+                setPendingDeleteItem(null);
+              }}
+              className="w-full rounded-xl bg-danger py-2.5 font-medium text-white"
+            >
+              确认删除
+            </button>
+            <button
+              type="button"
+              onClick={() => setPendingDeleteItem(null)}
+              className="theme-btn-ghost w-full py-2.5"
+            >
+              取消
+            </button>
+          </div>
+        )}
+      </SideDrawer>
     </div>
   );
 }

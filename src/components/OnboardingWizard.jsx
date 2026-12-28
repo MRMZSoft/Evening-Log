@@ -19,6 +19,8 @@ import {
 } from 'lucide-react';
 import { testApiConnection } from '../services/broadcastApi';
 import { DeviceInsightsPanel } from './DeviceInsightsPanel';
+import { useBackHandler } from '../hooks/useBackHandler';
+import { BACK_PRIORITY } from '../utils/backNavigation';
 
 const STEPS = [
   { id: 1, label: '01', title: '外观与称呼' },
@@ -61,6 +63,11 @@ export function OnboardingWizard({
   const handleBack = () => {
     if (step > 0) setStep((s) => s - 1);
   };
+
+  useBackHandler(step > 0, handleBack, {
+    priority: BACK_PRIORITY.SUBVIEW,
+    depth: step,
+  });
 
   const handleTest = async () => {
     setTesting(true);

@@ -1,19 +1,39 @@
 import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
+import { useBackHandler } from '../hooks/useBackHandler';
+import { BACK_PRIORITY, isTopBackHandler } from '../utils/backNavigation';
+
+let openDrawerCount = 0;
+let savedBodyOverflow = '';
 
 export function SideDrawer({ open, onClose, title, subtitle, children }) {
+  const backIdRef = useBackHandler(open, onClose, {
+    priority: BACK_PRIORITY.DRAWER,
+    depth: 1,
+  });
+
   useEffect(() => {
     if (!open) return undefined;
-    const onKey = (e) => e.key === 'Escape' && onClose();
+    const onKey = (e) => {
+      if (e.key === 'Escape' && isTopBackHandler(backIdRef.current)) {
+        onClose();
+      }
+    };
     window.addEventListener('keydown', onKey);
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    if (openDrawerCount === 0) {
+      savedBodyOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+    }
+    openDrawerCount += 1;
     return () => {
       window.removeEventListener('keydown', onKey);
-      document.body.style.overflow = prevOverflow;
+      openDrawerCount = Math.max(0, openDrawerCount - 1);
+      if (openDrawerCount === 0) {
+        document.body.style.overflow = savedBodyOverflow;
+      }
     };
-  }, [open, onClose]);
+  }, [open, onClose, backIdRef]);
 
   if (!open || typeof document === 'undefined') return null;
 

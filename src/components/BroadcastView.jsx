@@ -99,6 +99,7 @@ export function BroadcastView({
   deviceInsights,
   dueCapsules = [],
   autoGenerateSignal = 0,
+  stopAudioSignal = 0,
   flipToMuteEnabled = true,
   easterEggUnlocked = false,
   broadcasts,
@@ -447,6 +448,17 @@ export function BroadcastView({
     handleGenerate(false);
   }, [autoGenerateSignal]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // 清空数据或恢复备份时强制停止正在播放的播报语音并刷新缓存徽标
+  const lastStopSignalRef = useRef(stopAudioSignal);
+  useEffect(() => {
+    if (!stopAudioSignal || stopAudioSignal === lastStopSignalRef.current) return;
+    lastStopSignalRef.current = stopAudioSignal;
+    speech.stop();
+    setTtsNotice('');
+    setSelectedId(null);
+    refreshCachedIds();
+  }, [stopAudioSignal, speech.stop, refreshCachedIds]);
+
   const handlePlayToggle = async () => {
     if (!activeBroadcast) return;
     hapticTap();
@@ -530,9 +542,9 @@ export function BroadcastView({
   useMediaSession({
     title: activeBroadcast
       ? `${activeBroadcast.date === todayKey ? '今晚播报' : `${activeBroadcast.date} 播报`}`
-      : '晚间记录',
-    artist: activeBroadcast?.personaName || activePersona?.name || '晚间记录',
-    album: isPrts ? 'RHODES ISLAND // PRTS' : '晚间记录 · Evening Log',
+      : '晚间简报',
+    artist: activeBroadcast?.personaName || activePersona?.name || '晚间简报',
+    album: isPrts ? 'RHODES ISLAND // PRTS' : '晚间简报 · Evening Log',
     playbackState:
       speech.status === 'playing'
         ? 'playing'

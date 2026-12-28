@@ -3,8 +3,7 @@ import { Check, Copy, RefreshCw } from 'lucide-react';
 import { pickLocalQuote, resolveQuote } from '../services/quoteService';
 import { getTodayKey } from '../utils/date';
 import { hapticTap } from '../utils/haptics';
-
-const QUOTE_CACHE_KEY = 'evening_diary_daily_quote_v1';
+import { QUOTE_CACHE_KEY } from '../utils/storage';
 
 function readCachedQuote(theme, mode) {
   try {

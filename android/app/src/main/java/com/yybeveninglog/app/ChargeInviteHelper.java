@@ -48,6 +48,10 @@ public final class ChargeInviteHelper {
         }
     }
 
+    static void clearAll(Context ctx) {
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().clear().apply();
+    }
+
     /**
      * 计算晚间充电邀请时段（从休息时间前 90 分钟开始）：
      * - 常规晚间作息（startMin 到 02:00 间隔 3–8 小时，对应休息时间约 19:30–00:30）：保持 [startMin, 02:00]

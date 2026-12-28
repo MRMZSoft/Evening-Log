@@ -401,6 +401,31 @@ public class DeviceInsightsPlugin extends Plugin {
         call.resolve();
     }
 
+    @PluginMethod
+    public void clearNativeData(PluginCall call) {
+        Context ctx = getContext();
+        MediaTrackListenerService.clearAll(ctx);
+        ChargeInviteHelper.clearAll(ctx);
+        call.resolve();
+    }
+
+    /** 由 MainActivity 的 OnBackPressedCallback 调用，把系统返回键派发给前端返回栈。 */
+    public boolean dispatchBackButton() {
+        if (!hasListeners("backButton")) {
+            return false;
+        }
+        notifyListeners("backButton", new JSObject(), false);
+        return true;
+    }
+
+    @PluginMethod
+    public void exitApp(PluginCall call) {
+        call.resolve();
+        if (getActivity() != null) {
+            getActivity().runOnUiThread(() -> getActivity().finish());
+        }
+    }
+
     /** 点击充电邀请通知时：把目标页面通知给前端。冷启动时事件会被保留，直到前端注册监听。 */
     @Override
     protected void handleOnNewIntent(Intent intent) {
