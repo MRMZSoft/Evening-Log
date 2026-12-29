@@ -5,7 +5,6 @@ import {
   CalendarClock,
   Check,
   ChevronDown,
-  ChevronUp,
   CloudRain,
   Copy,
   Database,
@@ -53,6 +52,7 @@ import { useFlipToMute } from '../hooks/useFlipToMute';
 import { useMediaSession } from '../hooks/useMediaSession';
 import { hapticFlipMute, hapticTap } from '../utils/haptics';
 import { Avatar } from './Avatar';
+import { Collapsible } from './Collapsible';
 import { TodayTasksPrompt } from './TodayTasksPrompt';
 import { formatDateDisplay, formatTimeShort, getTodayKey } from '../utils/date';
 
@@ -580,12 +580,12 @@ export function BroadcastView({
       {/* Compact Header */}
       <section className="flex items-center justify-between pt-1">
         <div className="flex items-baseline gap-2">
-          <h1 className="text-[22px] font-semibold tracking-tight text-ink">
+          <h1 className="text-[1.375rem] font-semibold tracking-tight text-ink">
             {isPrts ? '通讯广播' : '晚间播报'}
           </h1>
-          {isPrts && <span className="meta-label text-[10px] text-ink-muted">COM</span>}
+          {isPrts && <span className="meta-label text-[0.625rem] text-ink-muted">COM</span>}
         </div>
-        <span className="metric-num text-[11px] text-ink-muted">
+        <span className="metric-num text-[0.6875rem] text-ink-muted">
           {cloudTtsReady ? '云端语音' : '本地语音'}
         </span>
       </section>
@@ -610,7 +610,7 @@ export function BroadcastView({
                 <div className="truncate text-sm font-medium text-ink">
                   {activePersona.shortName || activePersona.name}
                 </div>
-                <div className="truncate text-[11px] text-ink-muted">点击切换风格</div>
+                <div className="truncate text-[0.6875rem] text-ink-muted">点击切换风格</div>
               </div>
             </button>
 
@@ -643,40 +643,40 @@ export function BroadcastView({
         <button
           type="button"
           onClick={() => setContextExpanded((v) => !v)}
-          className="flex w-full items-center justify-between gap-2 border-t border-line-subtle px-3.5 py-2 text-left text-[11px] text-ink-muted transition-colors hover:text-ink-secondary"
+          className="flex w-full items-center justify-between gap-2 border-t border-line-subtle px-3.5 py-2 text-left text-[0.6875rem] text-ink-muted transition-colors hover:text-ink-secondary"
         >
           <span className="truncate metric-num">{contextSummaryParts.join(' · ')}</span>
-          {contextExpanded ? (
-            <ChevronUp className="h-3.5 w-3.5 shrink-0" />
-          ) : (
-            <ChevronDown className="h-3.5 w-3.5 shrink-0" />
-          )}
+          <ChevronDown
+            className={`h-3.5 w-3.5 shrink-0 transition-transform duration-200 ${
+              contextExpanded ? 'rotate-180' : ''
+            }`}
+          />
         </button>
 
-        {contextExpanded && (
+        <Collapsible open={contextExpanded}>
           <div className="space-y-3 border-t border-line-subtle bg-bg/35 px-3.5 py-3">
             <div className="grid grid-cols-3 gap-2">
               <div className="rounded-xl bg-card-elevated px-3 py-2">
-                <div className="meta-label text-[10px] text-ink-muted">{statusLabel}</div>
+                <div className="meta-label text-[0.625rem] text-ink-muted">{statusLabel}</div>
                 <div className="metric-num mt-0.5 text-sm font-medium text-ink">
                   {entry.statusValue}/{max}
                 </div>
               </div>
               <div className="rounded-xl bg-card-elevated px-3 py-2">
-                <div className="meta-label text-[10px] text-ink-muted">步数</div>
+                <div className="meta-label text-[0.625rem] text-ink-muted">步数</div>
                 <div className="metric-num mt-0.5 text-sm font-medium text-ink">
                   {entry.steps ? entry.steps : '--'}
                 </div>
               </div>
               <div className="rounded-xl bg-card-elevated px-3 py-2">
-                <div className="meta-label text-[10px] text-ink-muted">睡眠</div>
+                <div className="meta-label text-[0.625rem] text-ink-muted">睡眠</div>
                 <div className="metric-num mt-0.5 text-sm font-medium text-ink">
                   {entry.sleepHours ? `${entry.sleepHours}h` : '--'}
                 </div>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <div className="flex flex-wrap items-center gap-1.5 text-[0.6875rem]">
               {weather ? (
                 <button
                   type="button"
@@ -739,7 +739,7 @@ export function BroadcastView({
               )}
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-muted">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[0.6875rem] text-ink-muted">
               <span className="truncate">
                 {entry.bodyTags.length > 0 ? entry.bodyTags.join(' · ') : '无标签'}
                 {deviceInsights?.usageStats?.granted && deviceInsights.usageStats.totalMinutes > 0
@@ -752,11 +752,11 @@ export function BroadcastView({
               <span className="metric-num shrink-0">日记 {(entry.diary || '').trim().length} 字</span>
             </div>
           </div>
-        )}
+        </Collapsible>
       </section>
 
         {/* Primary Left Column on Wide: Notices + Broadcast Script & TTS Player */}
-        <div className="space-y-4 md:col-start-1 md:row-start-1 md:row-span-4">
+        <div className="space-y-4 md:col-start-1 md:row-start-1 md:row-span-4 md:self-start">
           {/* Compact No API Key strip */}
           {!hasApiKey && (
             <div className="flex items-center justify-between gap-2 rounded-2xl bg-card px-4 py-2.5 text-xs">
@@ -783,14 +783,14 @@ export function BroadcastView({
                 <button
                   type="button"
                   onClick={() => handleGenerate(true)}
-                  className="theme-btn-ghost px-3 py-1.5 text-[11px]"
+                  className="theme-btn-ghost px-3 py-1.5 text-[0.6875rem]"
                 >
                   本地模拟测试
                 </button>
                 <button
                   type="button"
                   onClick={onGoSettings}
-                  className="px-2 py-1.5 text-[11px] text-ink-muted hover:text-ink"
+                  className="px-2 py-1.5 text-[0.6875rem] text-ink-muted hover:text-ink"
                 >
                   检查设置
                 </button>
@@ -804,7 +804,7 @@ export function BroadcastView({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <span
-                className={`meta-label rounded-md px-1.5 py-0.5 text-[10px] ${
+                className={`meta-label rounded-md px-1.5 py-0.5 text-[0.625rem] ${
                   activeBroadcast.source === 'api'
                     ? 'bg-accent-soft text-accent'
                     : 'bg-card-elevated text-ink-secondary'
@@ -813,21 +813,21 @@ export function BroadcastView({
                 {activeBroadcast.source === 'api' ? 'AI' : '模拟'}
               </span>
               {activeIsCached && (
-                <span className="inline-flex items-center gap-1 rounded-md bg-ok/15 px-1.5 py-0.5 text-[10px] text-ok">
+                <span className="inline-flex items-center gap-1 rounded-md bg-ok/15 px-1.5 py-0.5 text-[0.625rem] text-ok">
                   <Database className="h-2.5 w-2.5" />
                   已缓存
                 </span>
               )}
               <span className="text-xs text-ink-secondary">{activeBroadcast.personaName}</span>
             </div>
-            <span className="metric-num text-[11px] text-ink-muted">
+            <span className="metric-num text-[0.6875rem] text-ink-muted">
               {activeBroadcast.date === todayKey ? '今天' : activeBroadcast.date.slice(5)}{' '}
               {formatTimeShort(activeBroadcast.createdAt)} · {activeBroadcast.text.length}字
             </span>
           </div>
 
           {isOutdatedBroadcast && (
-            <div className="flex items-center justify-between gap-2 rounded-xl bg-accent-soft px-3 py-2 text-[11px] text-accent">
+            <div className="flex items-center justify-between gap-2 rounded-xl bg-accent-soft px-3 py-2 text-[0.6875rem] text-accent">
               <span>
                 {activeBroadcast.date !== entry.date ? '往日播报' : '记录有更新'}
               </span>
@@ -842,12 +842,12 @@ export function BroadcastView({
             </div>
           )}
 
-          <p className="prts-serif whitespace-pre-wrap text-[15px] leading-[1.9] text-ink">
+          <p className="prts-serif whitespace-pre-wrap text-[0.9375rem] leading-[1.9] text-ink">
             {activeBroadcast.text}
           </p>
 
           {ttsNotice && (
-            <div className="rounded-lg bg-card-elevated px-3 py-1.5 text-[11px] text-ink-secondary">
+            <div className="rounded-lg bg-card-elevated px-3 py-1.5 text-[0.6875rem] text-ink-secondary">
               {ttsNotice}
             </div>
           )}
@@ -933,7 +933,7 @@ export function BroadcastView({
 
                 {/* Speed presets */}
                 <div className="flex items-center justify-between gap-1.5 pt-0.5">
-                  <span className="inline-flex items-center gap-1 text-[10px] text-ink-muted">
+                  <span className="inline-flex items-center gap-1 text-[0.625rem] text-ink-muted">
                     <Volume2 className="h-3 w-3 text-accent" />
                     语速
                   </span>
@@ -945,7 +945,7 @@ export function BroadcastView({
                           key={r}
                           type="button"
                           onClick={() => handleSpeedChange(r)}
-                          className={`metric-num rounded-lg px-2 py-1 text-[10px] transition-colors ${
+                          className={`metric-num rounded-lg px-2 py-1 text-[0.625rem] transition-colors ${
                             active
                               ? 'bg-accent font-medium text-accent-ink'
                               : 'bg-card text-ink-secondary hover:text-ink'
@@ -961,11 +961,11 @@ export function BroadcastView({
                 {/* Browser Voice selector */}
                 {speech.voices.length > 0 && speech.playingSource !== 'cloud' && (
                   <div className="flex items-center gap-2 pt-0.5">
-                    <span className="shrink-0 text-[10px] text-ink-muted">音色</span>
+                    <span className="shrink-0 text-[0.625rem] text-ink-muted">音色</span>
                     <select
                       value={ttsVoiceURI}
                       onChange={(e) => handleVoiceChange(e.target.value)}
-                      className="surface-control min-w-0 flex-1 px-2.5 py-1.5 text-[11px]"
+                      className="surface-control min-w-0 flex-1 px-2.5 py-1.5 text-[0.6875rem]"
                     >
                       <option value="">自动选择中文音色</option>
                       {speech.voices.map((v) => (
@@ -1015,7 +1015,7 @@ export function BroadcastView({
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 text-xs font-medium text-ink">
                 <span>助眠环境音</span>
-                <span className="truncate text-[11px] font-normal text-ink-muted">
+                <span className="truncate text-[0.6875rem] font-normal text-ink-muted">
                   · {currentAmbientLabel}
                   {ambientOn
                     ? ambient?.isDucking
@@ -1027,11 +1027,11 @@ export function BroadcastView({
                 </span>
               </div>
             </div>
-            {ambientExpanded ? (
-              <ChevronUp className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
-            ) : (
-              <ChevronDown className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
-            )}
+            <ChevronDown
+              className={`h-3.5 w-3.5 shrink-0 text-ink-muted transition-transform duration-200 ${
+                ambientExpanded ? 'rotate-180' : ''
+              }`}
+            />
           </button>
 
           <button
@@ -1052,14 +1052,14 @@ export function BroadcastView({
             <span
               className={`pointer-events-none block h-4 w-4 rounded-full shadow-sm transition-transform duration-200 ${
                 ambientOn
-                  ? 'translate-x-[22px] bg-accent-ink'
-                  : 'translate-x-[3px] bg-ink-secondary'
+                  ? 'translate-x-[1.4375rem] bg-accent-ink'
+                  : 'translate-x-[0.1875rem] bg-ink-secondary'
               }`}
             />
           </button>
         </div>
 
-        {ambientExpanded && (
+        <Collapsible open={ambientExpanded}>
           <div className="space-y-3 border-t border-line-subtle px-4 pb-4 pt-3">
             <div className="grid grid-cols-3 gap-2">
               {AMBIENT_OPTIONS.map((opt) => {
@@ -1073,7 +1073,7 @@ export function BroadcastView({
                       ambient?.ensureContext?.();
                       onChangeAmbientConfig({ type: opt.id, enabled: true });
                     }}
-                    className={`flex items-center justify-center gap-1 rounded-xl px-2 py-2 text-[11px] transition-colors ${
+                    className={`flex items-center justify-center gap-1 rounded-xl px-2 py-2 text-[0.6875rem] transition-colors ${
                       active && ambientOn
                         ? 'bg-accent-soft font-medium text-accent ring-1 ring-accent/45'
                         : active
@@ -1107,13 +1107,13 @@ export function BroadcastView({
                   <Music className="h-3.5 w-3.5 shrink-0 text-accent" />
                   <span>{EASTER_EGG_AMBIENT.label}</span>
                 </span>
-                <span className="meta-label text-[9px] text-accent">SPECIAL</span>
+                <span className="meta-label text-[0.5625rem] text-accent">SPECIAL</span>
               </button>
             )}
 
             <div className="space-y-2">
               <div className="flex items-center gap-3">
-                <span className="shrink-0 text-[10px] text-ink-muted">音量</span>
+                <span className="shrink-0 text-[0.625rem] text-ink-muted">音量</span>
                 <input
                   type="range"
                   min={0.02}
@@ -1127,13 +1127,13 @@ export function BroadcastView({
                   className="app-slider flex-1"
                   aria-label="环境音音量"
                 />
-                <span className="metric-num w-9 text-right text-[10px] text-ink-secondary">
+                <span className="metric-num w-9 text-right text-[0.625rem] text-ink-secondary">
                   {Math.round(Math.min(0.6, ambientConfig?.volume ?? 0.2) * 100)}%
                 </span>
               </div>
 
               <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1 text-[10px] text-ink-muted">
+                <span className="inline-flex items-center gap-1 text-[0.625rem] text-ink-muted">
                   <Timer className="h-3 w-3" />
                   定时关闭
                 </span>
@@ -1145,7 +1145,7 @@ export function BroadcastView({
                         key={t.value}
                         type="button"
                         onClick={() => onChangeAmbientConfig({ timerMinutes: t.value })}
-                        className={`metric-num rounded-lg px-2 py-1 text-[10px] transition-colors ${
+                        className={`metric-num rounded-lg px-2 py-1 text-[0.625rem] transition-colors ${
                           active
                             ? 'bg-accent font-medium text-accent-ink'
                             : 'bg-card-elevated text-ink-secondary hover:text-ink'
@@ -1159,7 +1159,7 @@ export function BroadcastView({
               </div>
             </div>
           </div>
-        )}
+        </Collapsible>
       </section>
 
         {/* Secondary Right Stack: Pending Tasks & Recent Broadcasts */}
@@ -1174,7 +1174,7 @@ export function BroadcastView({
           {/* Recent Broadcasts */}
           {broadcasts.length > 1 && (
             <section className="space-y-2 pt-1">
-              <div className="px-1 text-[11px] text-ink-muted">最近播报</div>
+              <div className="px-1 text-[0.6875rem] text-ink-muted">最近播报</div>
               <div className="space-y-2">
                 {broadcasts.slice(0, 6).map((b) => {
                   const selected = activeBroadcast?.id === b.id;
@@ -1192,7 +1192,7 @@ export function BroadcastView({
                         selected ? 'border-accent' : 'opacity-80 hover:opacity-100'
                       }`}
                     >
-                      <div className="mb-1 flex items-center justify-between text-[11px] text-ink-muted">
+                      <div className="mb-1 flex items-center justify-between text-[0.6875rem] text-ink-muted">
                         <span className="flex items-center gap-1.5">
                           <span>
                             {formatDateDisplay(b.date, theme)} · {b.personaName}

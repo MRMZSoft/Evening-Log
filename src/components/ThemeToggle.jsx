@@ -31,7 +31,7 @@ export function ThemeToggle({
           onClick={() => handleSelect('minimal')}
           aria-pressed={!isPrts}
           title="极简暗夜风"
-          className={`flex h-8 w-8 items-center justify-center gap-1.5 rounded-lg text-[11px] transition-all lg:h-auto lg:w-auto lg:px-2 lg:py-1.5 ${
+          className={`flex h-8 w-8 items-center justify-center gap-1.5 rounded-lg text-[0.6875rem] transition-all lg:h-auto lg:w-auto lg:px-2 lg:py-1.5 ${
             !isPrts
               ? 'bg-card-elevated font-medium text-ink shadow-sm'
               : 'text-ink-muted hover:text-ink-secondary'
@@ -46,7 +46,7 @@ export function ThemeToggle({
           onClick={() => handleSelect('prts')}
           aria-pressed={isPrts}
           title="PRTS 终端风"
-          className={`flex h-8 w-8 items-center justify-center gap-1.5 rounded-lg text-[11px] transition-all lg:h-auto lg:w-auto lg:px-2 lg:py-1.5 ${
+          className={`flex h-8 w-8 items-center justify-center gap-1.5 rounded-lg text-[0.6875rem] transition-all lg:h-auto lg:w-auto lg:px-2 lg:py-1.5 ${
             isPrts
               ? 'bg-accent font-semibold text-accent-ink shadow-sm'
               : 'text-ink-muted hover:text-ink-secondary'
@@ -71,7 +71,7 @@ export function ThemeToggle({
         aria-pressed={!isPrts}
         title="切换为极简暗夜风"
         className={`inline-flex items-center gap-1 rounded-[10px] transition-all ${
-          compact ? 'px-2 py-1 text-[11px]' : 'px-2.5 py-1.5 text-xs'
+          compact ? 'px-2 py-1 text-[0.6875rem]' : 'px-2.5 py-1.5 text-xs'
         } ${
           !isPrts
             ? 'bg-card-elevated font-medium text-ink shadow-sm'
@@ -88,7 +88,7 @@ export function ThemeToggle({
         aria-pressed={isPrts}
         title="切换为 PRTS 终端风"
         className={`inline-flex items-center gap-1 rounded-[10px] transition-all ${
-          compact ? 'px-2 py-1 text-[11px]' : 'px-2.5 py-1.5 text-xs'
+          compact ? 'px-2 py-1 text-[0.6875rem]' : 'px-2.5 py-1.5 text-xs'
         } ${
           isPrts
             ? 'bg-accent font-semibold text-accent-ink shadow-sm'

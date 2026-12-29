@@ -149,7 +149,7 @@ export function OnboardingWizard({
                 </div>
                 <div>
                   <div className="text-sm font-medium text-ink">极简暗夜风</div>
-                  <div className="mt-1 text-[11px] leading-snug text-ink-muted">
+                  <div className="mt-1 text-[0.6875rem] leading-snug text-ink-muted">
                     深炭黑底色，柔和留白
                   </div>
                 </div>
@@ -177,7 +177,7 @@ export function OnboardingWizard({
                 </div>
                 <div>
                   <div className="text-sm font-medium text-ink">PRTS 终端风</div>
-                  <div className="mt-1 text-[11px] leading-snug text-ink-muted">
+                  <div className="mt-1 text-[0.6875rem] leading-snug text-ink-muted">
                     黑白底色，天蓝点缀
                   </div>
                 </div>
@@ -201,7 +201,7 @@ export function OnboardingWizard({
                 maxLength={20}
                 className="surface-control w-full px-3.5 py-3 text-sm placeholder:text-ink-muted"
               />
-              <p className="text-[11px] text-ink-muted">
+              <p className="text-[0.6875rem] text-ink-muted">
                 {isPrts
                   ? '未填写时，终端与播报默认使用「博士」作为称呼。'
                   : '将在问候语和晚间播报中使用。'}
@@ -259,7 +259,7 @@ export function OnboardingWizard({
                         <div className="space-y-1">
                           <div className="flex items-center gap-2">
                             {isPrts && p.code && (
-                              <span className="meta-label bg-accent-soft px-1.5 py-0.5 text-[10px] text-accent">
+                              <span className="meta-label bg-accent-soft px-1.5 py-0.5 text-[0.625rem] text-accent">
                                 {p.code}
                               </span>
                             )}
@@ -330,7 +330,7 @@ export function OnboardingWizard({
 
             <div className="surface-card space-y-4 p-4">
               <div className="space-y-1.5">
-                <label className="meta-label block text-[11px] text-ink-secondary">
+                <label className="meta-label block text-[0.6875rem] text-ink-secondary">
                   Base URL
                 </label>
                 <input
@@ -343,7 +343,7 @@ export function OnboardingWizard({
               </div>
 
               <div className="space-y-1.5">
-                <label className="meta-label block text-[11px] text-ink-secondary">
+                <label className="meta-label block text-[0.6875rem] text-ink-secondary">
                   Model / 模型名称
                 </label>
                 <input
@@ -356,7 +356,7 @@ export function OnboardingWizard({
               </div>
 
               <div className="space-y-1.5">
-                <label className="meta-label flex items-center gap-1.5 text-[11px] text-ink-secondary">
+                <label className="meta-label flex items-center gap-1.5 text-[0.6875rem] text-ink-secondary">
                   <KeyRound className="h-3 w-3 text-accent" />
                   API Key
                 </label>

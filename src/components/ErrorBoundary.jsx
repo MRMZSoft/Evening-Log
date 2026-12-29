@@ -36,7 +36,7 @@ export class ErrorBoundary extends React.Component {
 
     return (
       <div className="flex min-h-[100dvh] w-full items-center justify-center px-5 py-10">
-        <div className="surface-card w-full max-w-[460px] space-y-4 p-5 text-xs md:p-6">
+        <div className="surface-card w-full max-w-[28.75rem] space-y-4 p-5 text-xs md:p-6">
           <div className="flex items-start gap-3">
             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-danger" />
             <div className="space-y-1">
@@ -47,7 +47,7 @@ export class ErrorBoundary extends React.Component {
             </div>
           </div>
 
-          <div className="rounded-xl bg-card-elevated px-3 py-2 font-mono text-[11px] leading-relaxed text-ink-muted break-all">
+          <div className="rounded-xl bg-card-elevated px-3 py-2 font-mono text-[0.6875rem] leading-relaxed text-ink-muted break-all">
             {message}
           </div>
 

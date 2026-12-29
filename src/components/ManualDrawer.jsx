@@ -25,7 +25,7 @@ function renderInline(text) {
       parts.push(
         <code
           key={key++}
-          className="metric-num rounded bg-card-elevated px-1 py-0.5 text-[11px] text-accent"
+          className="metric-num rounded bg-card-elevated px-1 py-0.5 text-[0.6875rem] text-accent"
         >
           {token.slice(1, -1)}
         </code>
@@ -197,13 +197,13 @@ export function ManualDrawer({ open, onClose, theme }) {
         {/* Quick chapter index + export */}
         <div className="space-y-2 rounded-2xl bg-card-elevated/55 p-3">
           <div className="flex items-center justify-between gap-2">
-            <span className="meta-label text-[10px] text-ink-muted">
+            <span className="meta-label text-[0.625rem] text-ink-muted">
               {isPrts ? 'CONTENTS // 快速跳转' : '目录跳转'}
             </span>
             <button
               type="button"
               onClick={handleDownload}
-              className="inline-flex items-center gap-1 text-[11px] text-accent hover:opacity-80"
+              className="inline-flex items-center gap-1 text-[0.6875rem] text-accent hover:opacity-80"
             >
               <Download className="h-3 w-3" />
               <span>导出 .md</span>
@@ -215,7 +215,7 @@ export function ManualDrawer({ open, onClose, theme }) {
                 key={s.id}
                 type="button"
                 onClick={() => scrollToSection(s.id)}
-                className="rounded-lg bg-card px-2 py-1 text-[10px] text-ink-secondary transition-colors hover:text-accent"
+                className="rounded-lg bg-card px-2 py-1 text-[0.625rem] text-ink-secondary transition-colors hover:text-accent"
               >
                 {s.label}
               </button>
@@ -260,7 +260,7 @@ export function ManualDrawer({ open, onClose, theme }) {
               return (
                 <blockquote
                   key={idx}
-                  className="space-y-1 rounded-xl border-l-2 border-accent bg-card-elevated/50 px-3 py-2 text-[11px] text-ink-secondary"
+                  className="space-y-1 rounded-xl border-l-2 border-accent bg-card-elevated/50 px-3 py-2 text-[0.6875rem] text-ink-secondary"
                 >
                   {block.lines.map((l, li) => (
                     <div key={li}>{renderInline(l)}</div>
@@ -273,7 +273,7 @@ export function ManualDrawer({ open, onClose, theme }) {
               return (
                 <pre
                   key={idx}
-                  className="metric-num overflow-x-auto rounded-xl bg-bg/70 p-3 text-[10px] leading-relaxed text-ink-secondary"
+                  className="metric-num overflow-x-auto rounded-xl bg-bg/70 p-3 text-[0.625rem] leading-relaxed text-ink-secondary"
                 >
                   <code>{block.text}</code>
                 </pre>
@@ -283,7 +283,7 @@ export function ManualDrawer({ open, onClose, theme }) {
             if (block.type === 'table') {
               return (
                 <div key={idx} className="overflow-x-auto rounded-xl border border-line-subtle">
-                  <table className="w-full border-collapse text-left text-[11px]">
+                  <table className="w-full border-collapse text-left text-[0.6875rem]">
                     <thead className="bg-card-elevated/80 text-ink">
                       <tr>
                         {block.headers.map((h, hi) => (

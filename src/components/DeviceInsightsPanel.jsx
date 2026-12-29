@@ -97,7 +97,7 @@ export function DeviceInsightsPanel({
   return (
     <div className="space-y-3">
       {!available && (
-        <div className="rounded-xl bg-card-elevated/60 px-3 py-2 text-[11px] text-ink-muted">
+        <div className="rounded-xl bg-card-elevated/60 px-3 py-2 text-[0.6875rem] text-ink-muted">
           仅在 Android APK 中可用，网页端已自动降级。
         </div>
       )}
@@ -110,7 +110,7 @@ export function DeviceInsightsPanel({
             <div className="flex items-center gap-1.5">
               <span className="text-xs font-medium text-ink">使用情况访问权限</span>
               <span
-                className={`meta-label rounded px-1.5 py-0.5 text-[9px] ${
+                className={`meta-label rounded px-1.5 py-0.5 text-[0.5625rem] ${
                   usageGranted
                     ? 'bg-ok/15 text-ok'
                     : 'bg-card text-ink-muted'
@@ -119,7 +119,7 @@ export function DeviceInsightsPanel({
                 {usageGranted ? '已授权' : available ? '未授权' : '仅安卓端'}
               </span>
             </div>
-            <p className="text-[11px] text-ink-muted">
+            <p className="text-[0.6875rem] text-ink-muted">
               统计今日亮屏与 22:00 后用屏时长
             </p>
           </div>
@@ -129,7 +129,7 @@ export function DeviceInsightsPanel({
           <button
             type="button"
             onClick={() => openUsageSettings()}
-            className="theme-btn-primary inline-flex shrink-0 items-center gap-1 px-2.5 py-1.5 text-[11px]"
+            className="theme-btn-primary inline-flex shrink-0 items-center gap-1 px-2.5 py-1.5 text-[0.6875rem]"
           >
             <span>去授权</span>
             <ExternalLink className="h-3 w-3" />
@@ -147,7 +147,7 @@ export function DeviceInsightsPanel({
             <div className="flex items-center gap-1.5">
               <span className="text-xs font-medium text-ink">通知使用权（听歌记录）</span>
               <span
-                className={`meta-label rounded px-1.5 py-0.5 text-[9px] ${
+                className={`meta-label rounded px-1.5 py-0.5 text-[0.5625rem] ${
                   mediaGranted
                     ? 'bg-ok/15 text-ok'
                     : 'bg-card text-ink-muted'
@@ -156,7 +156,7 @@ export function DeviceInsightsPanel({
                 {mediaGranted ? '已授权' : available ? '未授权' : '仅安卓端'}
               </span>
             </div>
-            <p className="text-[11px] text-ink-muted">
+            <p className="text-[0.6875rem] text-ink-muted">
               监听音乐播放通知，识别今日一歌
             </p>
           </div>
@@ -166,7 +166,7 @@ export function DeviceInsightsPanel({
           <button
             type="button"
             onClick={() => openMediaSettings()}
-            className="theme-btn-primary inline-flex shrink-0 items-center gap-1 px-2.5 py-1.5 text-[11px]"
+            className="theme-btn-primary inline-flex shrink-0 items-center gap-1 px-2.5 py-1.5 text-[0.6875rem]"
           >
             <span>去授权</span>
             <ExternalLink className="h-3 w-3" />
@@ -194,18 +194,18 @@ export function DeviceInsightsPanel({
       )}
 
       {notice && (
-        <div className="rounded-lg bg-card-elevated px-3 py-1.5 text-[11px] text-ink-secondary">
+        <div className="rounded-lg bg-card-elevated px-3 py-1.5 text-[0.6875rem] text-ink-secondary">
           {notice}
         </div>
       )}
 
       {/* Preview fetched data in Settings (non-compact mode) */}
       {!compact && (usageStats?.granted || songsData?.topSong) && (
-        <div className="space-y-2.5 rounded-xl bg-bg/50 p-3 text-[11px]">
+        <div className="space-y-2.5 rounded-xl bg-bg/50 p-3 text-[0.6875rem]">
           {usageStats?.granted && (
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-ink">
-                <span className="meta-label text-[10px] text-accent">
+                <span className="meta-label text-[0.625rem] text-accent">
                   {isPrts ? 'SCREEN TIME // 今日读数' : '今日屏幕使用'}
                 </span>
                 <span className="metric-num font-medium">
@@ -220,7 +220,7 @@ export function DeviceInsightsPanel({
                   {usageStats.topApps.slice(0, 5).map((app) => (
                     <span
                       key={app.packageName}
-                      className="rounded-lg bg-card-elevated px-2 py-0.5 text-[10px] text-ink-secondary"
+                      className="rounded-lg bg-card-elevated px-2 py-0.5 text-[0.625rem] text-ink-secondary"
                     >
                       {app.appName} <span className="metric-num text-ink">{app.minutes}m</span>
                     </span>

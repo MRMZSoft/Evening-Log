@@ -82,11 +82,11 @@ function SettingsRow({ icon: Icon, label, value, valueClass = 'text-ink-muted', 
     >
       <span className="flex min-w-0 items-center gap-2.5">
         <Icon className="h-4 w-4 shrink-0 text-accent" />
-        <span className="truncate text-[13px] font-medium text-ink">{label}</span>
+        <span className="truncate text-[0.8125rem] font-medium text-ink">{label}</span>
       </span>
       <span className="flex shrink-0 items-center gap-1.5">
         {value ? (
-          <span className={`max-w-[140px] truncate text-xs ${valueClass}`}>{value}</span>
+          <span className={`max-w-[9.5rem] truncate text-xs ${valueClass}`}>{value}</span>
         ) : null}
         <ChevronRight className="h-4 w-4 text-ink-muted/70" />
       </span>
@@ -519,10 +519,10 @@ export function SettingsView({
     <div className="animate-soft-in view-safe-pb space-y-4 px-5 pt-2">
       {/* Compact Header */}
       <section className="flex items-baseline gap-2 pt-1">
-        <h1 className="text-[22px] font-semibold tracking-tight text-ink">
+        <h1 className="text-[1.375rem] font-semibold tracking-tight text-ink">
           {isPrts ? '终端设定' : '设置'}
         </h1>
-        {isPrts && <span className="meta-label text-[10px] text-ink-muted">CFG</span>}
+        {isPrts && <span className="meta-label text-[0.625rem] text-ink-muted">CFG</span>}
       </section>
 
       {/* Responsive 2-column settings grid on landscape/tablet/desktop */}
@@ -530,7 +530,7 @@ export function SettingsView({
         <div className="space-y-4">
           {/* Group 1: Preferences & Style */}
           <section className="space-y-1.5">
-            <div className="px-1 text-[11px] text-ink-muted">偏好与风格</div>
+            <div className="px-1 text-[0.6875rem] text-ink-muted">偏好与风格</div>
             <div className="surface-card divide-y divide-line-subtle px-4">
               <SettingsRow
                 icon={Palette}
@@ -556,7 +556,7 @@ export function SettingsView({
 
           {/* Group 3: Device & Schedule */}
           <section className="space-y-1.5">
-            <div className="px-1 text-[11px] text-ink-muted">感知与日程</div>
+            <div className="px-1 text-[0.6875rem] text-ink-muted">感知与日程</div>
             <div className="surface-card divide-y divide-line-subtle px-4">
               <SettingsRow
                 icon={Smartphone}
@@ -577,7 +577,7 @@ export function SettingsView({
         <div className="space-y-4">
           {/* Group 2: AI, Voice & Weather */}
           <section className="space-y-1.5">
-            <div className="px-1 text-[11px] text-ink-muted">模型与服务</div>
+            <div className="px-1 text-[0.6875rem] text-ink-muted">模型与服务</div>
             <div className="surface-card divide-y divide-line-subtle px-4">
               <SettingsRow
                 icon={KeyRound}
@@ -603,7 +603,7 @@ export function SettingsView({
 
           {/* Group 4: Data & About */}
           <section className="space-y-1.5">
-            <div className="px-1 text-[11px] text-ink-muted">数据与支持</div>
+            <div className="px-1 text-[0.6875rem] text-ink-muted">数据与支持</div>
             <div className="surface-card divide-y divide-line-subtle px-4">
               <SettingsRow
                 icon={Database}
@@ -631,7 +631,7 @@ export function SettingsView({
         </div>
       </div>
 
-      <p className="pb-2 text-center text-[11px] text-ink-muted">
+      <p className="pb-2 text-center text-[0.6875rem] text-ink-muted">
         v1.0 · 本机存储（localStorage + IndexedDB）
       </p>
 
@@ -646,7 +646,7 @@ export function SettingsView({
       >
         <div className="space-y-4 text-xs">
           <div className="space-y-2">
-            <div className="text-[11px] text-ink-secondary">主题风格</div>
+            <div className="text-[0.6875rem] text-ink-secondary">主题风格</div>
             <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
@@ -676,7 +676,7 @@ export function SettingsView({
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-[11px] text-ink-secondary">称呼</label>
+            <label className="text-[0.6875rem] text-ink-secondary">称呼</label>
             <input
               type="text"
               value={state.userName}
@@ -688,7 +688,7 @@ export function SettingsView({
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-[11px] text-ink-secondary">晚间休息时间</label>
+            <label className="text-[0.6875rem] text-ink-secondary">晚间休息时间</label>
             <input
               type="time"
               value={state.restTime}
@@ -727,7 +727,7 @@ export function SettingsView({
       >
         <div className="space-y-4 text-xs">
           <div className="space-y-2">
-            <div className="text-[11px] text-ink-secondary">语录来源</div>
+            <div className="text-[0.6875rem] text-ink-secondary">语录来源</div>
             <div className="grid grid-cols-3 gap-1.5">
               {[
                 { id: 'auto', label: '跟随主题' },
@@ -738,7 +738,7 @@ export function SettingsView({
                   key={opt.id}
                   type="button"
                   onClick={() => onChangeQuoteConfig?.({ mode: opt.id })}
-                  className={`rounded-xl py-2 text-[11px] transition-colors ${
+                  className={`rounded-xl py-2 text-[0.6875rem] transition-colors ${
                     (state.quoteConfig?.mode || 'auto') === opt.id
                       ? 'bg-accent font-medium text-accent-ink'
                       : 'bg-card-elevated text-ink-secondary hover:text-ink'
@@ -780,7 +780,7 @@ export function SettingsView({
           </form>
 
           <div className="space-y-2">
-            <div className="text-[11px] text-ink-muted">
+            <div className="text-[0.6875rem] text-ink-muted">
               已添加（{(state.quoteConfig?.customQuotes || []).length}）
             </div>
             {(state.quoteConfig?.customQuotes || []).length === 0 ? (
@@ -793,7 +793,7 @@ export function SettingsView({
                 >
                   <div className="min-w-0 flex-1 space-y-1">
                     <p className="leading-relaxed text-ink">{q.text}</p>
-                    {q.from && <div className="text-[10px] text-ink-muted">· {q.from}</div>}
+                    {q.from && <div className="text-[0.625rem] text-ink-muted">· {q.from}</div>}
                   </div>
                   <button
                     type="button"
@@ -819,7 +819,7 @@ export function SettingsView({
       >
         <div className="space-y-3.5 text-xs">
           <div className="space-y-1">
-            <label className="text-[11px] text-ink-secondary">Base URL</label>
+            <label className="text-[0.6875rem] text-ink-secondary">Base URL</label>
             <input
               type="url"
               value={state.apiConfig.baseUrl}
@@ -830,7 +830,7 @@ export function SettingsView({
           </div>
 
           <div className="space-y-1">
-            <label className="text-[11px] text-ink-secondary">Model</label>
+            <label className="text-[0.6875rem] text-ink-secondary">Model</label>
             <input
               type="text"
               value={state.apiConfig.model}
@@ -841,7 +841,7 @@ export function SettingsView({
           </div>
 
           <div className="space-y-1">
-            <label className="text-[11px] text-ink-secondary">API Key（仅存本机）</label>
+            <label className="text-[0.6875rem] text-ink-secondary">API Key（仅存本机）</label>
             <div className="relative">
               <input
                 type={showKey ? 'text' : 'password'}
@@ -927,7 +927,7 @@ export function SettingsView({
             <button
               type="button"
               onClick={() => onChangeTtsConfig({ engine: 'browser' })}
-              className={`rounded-xl py-2 text-[11px] transition-colors ${
+              className={`rounded-xl py-2 text-[0.6875rem] transition-colors ${
                 state.ttsConfig?.engine !== 'cloud'
                   ? 'bg-accent font-medium text-accent-ink'
                   : 'bg-card-elevated text-ink-secondary hover:text-ink'
@@ -938,7 +938,7 @@ export function SettingsView({
             <button
               type="button"
               onClick={() => onChangeTtsConfig({ engine: 'cloud' })}
-              className={`rounded-xl py-2 text-[11px] transition-colors ${
+              className={`rounded-xl py-2 text-[0.6875rem] transition-colors ${
                 state.ttsConfig?.engine === 'cloud'
                   ? 'bg-accent font-medium text-accent-ink'
                   : 'bg-card-elevated text-ink-secondary hover:text-ink'
@@ -949,7 +949,7 @@ export function SettingsView({
           </div>
 
           <div className="flex items-center gap-3">
-            <span className="text-[11px] text-ink-secondary">语速</span>
+            <span className="text-[0.6875rem] text-ink-secondary">语速</span>
             <input
               type="range"
               min={0.65}
@@ -961,7 +961,7 @@ export function SettingsView({
               className="app-slider flex-1"
               aria-label="全局语速调节"
             />
-            <span className="metric-num w-10 text-right text-[11px] text-ink-secondary">
+            <span className="metric-num w-10 text-right text-[0.6875rem] text-ink-secondary">
               {state.ttsRate.toFixed(2)}x
             </span>
           </div>
@@ -974,7 +974,7 @@ export function SettingsView({
                     key={id}
                     type="button"
                     onClick={() => handleSelectTtsProvider(id)}
-                    className={`rounded-lg px-2 py-1.5 text-[10px] transition-colors ${
+                    className={`rounded-lg px-2 py-1.5 text-[0.625rem] transition-colors ${
                       (state.ttsConfig?.provider || 'openai-compat') === id
                         ? 'bg-accent-soft font-medium text-accent ring-1 ring-accent/40'
                         : 'bg-card-elevated text-ink-muted hover:text-ink'
@@ -985,7 +985,7 @@ export function SettingsView({
                 ))}
               </div>
 
-              <p className="text-[11px] text-ink-muted">{activeTtsPreset?.hint}</p>
+              <p className="text-[0.6875rem] text-ink-muted">{activeTtsPreset?.hint}</p>
 
               <input
                 type="url"
@@ -1075,7 +1075,7 @@ export function SettingsView({
               <button
                 type="button"
                 onClick={handleClearAudioCache}
-                className="text-[11px] text-ink-muted hover:text-danger"
+                className="text-[0.6875rem] text-ink-muted hover:text-danger"
               >
                 清理
               </button>
@@ -1087,7 +1087,7 @@ export function SettingsView({
             <div className="flex items-center justify-between gap-3">
               <div>
                 <div className="font-medium text-ink">翻转静音</div>
-                <div className="text-[11px] text-ink-muted">
+                <div className="text-[0.6875rem] text-ink-muted">
                   {orientationSupported ? '屏幕朝下扣放 1 秒自动暂停' : '当前设备不支持'}
                 </div>
               </div>
@@ -1106,19 +1106,19 @@ export function SettingsView({
                 <span
                   className={`pointer-events-none block h-4 w-4 rounded-full shadow-sm transition-transform duration-200 ${
                     state.flipToMuteEnabled !== false
-                      ? 'translate-x-[22px] bg-accent-ink'
-                      : 'translate-x-[3px] bg-ink-secondary'
+                      ? 'translate-x-[1.4375rem] bg-accent-ink'
+                      : 'translate-x-[0.1875rem] bg-ink-secondary'
                   }`}
                 />
               </button>
             </div>
             {iosNeedsPerm && (
-              <p className="text-[10px] text-ink-muted">
+              <p className="text-[0.625rem] text-ink-muted">
                 iPhone 需点击开关授权「动作与方向」。
               </p>
             )}
             {orientationMsg && (
-              <div className="rounded-lg bg-card-elevated px-2.5 py-1.5 text-[11px] text-ink-secondary">
+              <div className="rounded-lg bg-card-elevated px-2.5 py-1.5 text-[0.6875rem] text-ink-secondary">
                 {orientationMsg}
               </div>
             )}
@@ -1138,7 +1138,7 @@ export function SettingsView({
             <button
               type="button"
               onClick={() => onChangeWeatherConfig({ provider: 'open-meteo', cached: null })}
-              className={`rounded-xl py-2 text-[11px] transition-colors ${
+              className={`rounded-xl py-2 text-[0.6875rem] transition-colors ${
                 state.weatherConfig?.provider !== 'qweather'
                   ? 'bg-accent font-medium text-accent-ink'
                   : 'bg-card-elevated text-ink-secondary hover:text-ink'
@@ -1149,7 +1149,7 @@ export function SettingsView({
             <button
               type="button"
               onClick={() => onChangeWeatherConfig({ provider: 'qweather', cached: null })}
-              className={`rounded-xl py-2 text-[11px] transition-colors ${
+              className={`rounded-xl py-2 text-[0.6875rem] transition-colors ${
                 state.weatherConfig?.provider === 'qweather'
                   ? 'bg-accent font-medium text-accent-ink'
                   : 'bg-card-elevated text-ink-secondary hover:text-ink'
@@ -1226,7 +1226,7 @@ export function SettingsView({
                   {state.weatherConfig.cached.currentTemp}℃
                 </span>
               </div>
-              <div className="metric-num mt-1 text-[11px] text-ink-muted">
+              <div className="metric-num mt-1 text-[0.6875rem] text-ink-muted">
                 明日 {state.weatherConfig.cached.tomorrowMin}~{state.weatherConfig.cached.tomorrowMax}℃ ·
                 降水 {state.weatherConfig.cached.tomorrowPrecipProb}%
               </div>
@@ -1240,7 +1240,7 @@ export function SettingsView({
                 <Bell className="h-4 w-4 text-accent" />
                 <div>
                   <div className="font-medium text-ink">次日早安推送</div>
-                  <div className="text-[11px] text-ink-muted">结合天气与早间日程</div>
+                  <div className="text-[0.6875rem] text-ink-muted">结合天气与早间日程</div>
                 </div>
               </div>
               <button
@@ -1258,8 +1258,8 @@ export function SettingsView({
                 <span
                   className={`pointer-events-none block h-4 w-4 rounded-full shadow-sm transition-transform duration-200 ${
                     state.morningPushConfig?.enabled
-                      ? 'translate-x-[22px] bg-accent-ink'
-                      : 'translate-x-[3px] bg-ink-secondary'
+                      ? 'translate-x-[1.4375rem] bg-accent-ink'
+                      : 'translate-x-[0.1875rem] bg-ink-secondary'
                   }`}
                 />
               </button>
@@ -1276,7 +1276,7 @@ export function SettingsView({
                 type="button"
                 onClick={handleSendTestPush}
                 disabled={pushTesting}
-                className="theme-btn-ghost flex flex-1 items-center justify-center gap-1.5 py-1.5 text-[11px] disabled:opacity-45"
+                className="theme-btn-ghost flex flex-1 items-center justify-center gap-1.5 py-1.5 text-[0.6875rem] disabled:opacity-45"
               >
                 {pushTesting ? (
                   <Loader2 className="h-3 w-3 animate-spin" />
@@ -1287,8 +1287,8 @@ export function SettingsView({
               </button>
             </div>
 
-            <div className="rounded-xl bg-bg/50 px-3 py-2 text-[11px] leading-relaxed text-ink-secondary">
-              <div className="meta-label mb-0.5 text-[9px] text-accent">
+            <div className="rounded-xl bg-bg/50 px-3 py-2 text-[0.6875rem] leading-relaxed text-ink-secondary">
+              <div className="meta-label mb-0.5 text-[0.5625rem] text-accent">
                 {morningPreview.title}
               </div>
               <div>{morningPreview.body}</div>
@@ -1296,7 +1296,7 @@ export function SettingsView({
 
             {pushFeedback && (
               <div
-                className={`rounded-lg px-2.5 py-1.5 text-[11px] ${
+                className={`rounded-lg px-2.5 py-1.5 text-[0.6875rem] ${
                   pushFeedback.type === 'ok'
                     ? 'bg-ok/10 text-ok'
                     : 'bg-danger/10 text-danger'
@@ -1330,7 +1330,7 @@ export function SettingsView({
                 <BatteryCharging className="h-4 w-4 text-accent" />
                 <div>
                   <div className="font-medium text-ink">晚间充电触发提醒</div>
-                  <div className="text-[11px] text-ink-muted">睡前插电且未播报时弹出邀请</div>
+                  <div className="text-[0.6875rem] text-ink-muted">睡前插电且未播报时弹出邀请</div>
                 </div>
               </div>
               <button
@@ -1348,28 +1348,28 @@ export function SettingsView({
                 <span
                   className={`pointer-events-none block h-4 w-4 rounded-full shadow-sm transition-transform duration-200 ${
                     chargeEnabled
-                      ? 'translate-x-[22px] bg-accent-ink'
-                      : 'translate-x-[3px] bg-ink-secondary'
+                      ? 'translate-x-[1.4375rem] bg-accent-ink'
+                      : 'translate-x-[0.1875rem] bg-ink-secondary'
                   }`}
                 />
               </button>
             </div>
 
             {nativeAvailable && chargeEnabled && chargeMediaGranted === false && (
-              <div className="flex items-center justify-between gap-2 rounded-xl bg-card-elevated/60 px-3 py-2 text-[11px] text-ink-secondary">
+              <div className="flex items-center justify-between gap-2 rounded-xl bg-card-elevated/60 px-3 py-2 text-[0.6875rem] text-ink-secondary">
                 <span>需先开启「通知使用权」</span>
                 <button
                   type="button"
                   onClick={() => openMediaSettings()}
-                  className="theme-btn-primary shrink-0 px-2.5 py-1 text-[11px]"
+                  className="theme-btn-primary shrink-0 px-2.5 py-1 text-[0.6875rem]"
                 >
                   去开启
                 </button>
               </div>
             )}
 
-            <div className="rounded-xl bg-bg/50 px-3 py-2 text-[11px] text-ink-secondary">
-              <div className="meta-label mb-0.5 text-[9px] text-accent">
+            <div className="rounded-xl bg-bg/50 px-3 py-2 text-[0.6875rem] text-ink-secondary">
+              <div className="meta-label mb-0.5 text-[0.5625rem] text-accent">
                 {isPrts ? '[终端接入外部供电]' : '晚间简报'}
               </div>
               <div>
@@ -1381,7 +1381,7 @@ export function SettingsView({
 
             {chargeMsg && (
               <div
-                className={`rounded-lg px-2.5 py-1.5 text-[11px] ${
+                className={`rounded-lg px-2.5 py-1.5 text-[0.6875rem] ${
                   chargeMsg.type === 'err'
                     ? 'bg-danger/10 text-danger'
                     : 'bg-card-elevated text-ink-secondary'
@@ -1440,7 +1440,7 @@ export function SettingsView({
               onChange={handlePickBackupFile}
               className="hidden"
             />
-            <label className="flex cursor-pointer items-center gap-2 px-1 text-[11px] text-ink-secondary">
+            <label className="flex cursor-pointer items-center gap-2 px-1 text-[0.6875rem] text-ink-secondary">
               <input
                 type="checkbox"
                 checked={includeKeysInBackup}
@@ -1628,7 +1628,7 @@ export function SettingsView({
                 <Sparkles className="mt-0.5 h-4 w-4 shrink-0" />
                 <div>
                   <div className="font-medium">解锁了新的音乐：罗德岛伴你前行</div>
-                  <div className="mt-0.5 text-[11px] text-ink-secondary">
+                  <div className="mt-0.5 text-[0.6875rem] text-ink-secondary">
                     已收录至播报页助眠环境音。
                   </div>
                 </div>

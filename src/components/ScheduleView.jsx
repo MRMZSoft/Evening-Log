@@ -160,10 +160,10 @@ export function ScheduleView({
     return (
       <section className="space-y-2">
         <div className="flex items-center justify-between px-1">
-          <span className="meta-label text-[11px] text-ink-muted">
+          <span className="meta-label text-[0.6875rem] text-ink-muted">
             {isPrts ? prtsLabel : label}
           </span>
-          <span className="metric-num text-[10px] text-ink-muted">{items.length}</span>
+          <span className="metric-num text-[0.625rem] text-ink-muted">{items.length}</span>
         </div>
         <div className="space-y-2">
           {items.map((item) => {
@@ -198,14 +198,14 @@ export function ScheduleView({
                       {item.title}
                     </span>
                     {item.important && !item.completed && (
-                      <span className="inline-flex shrink-0 items-center gap-0.5 rounded-md bg-accent-soft px-1.5 py-0.5 text-[10px] font-medium text-accent">
+                      <span className="inline-flex shrink-0 items-center gap-0.5 rounded-md bg-accent-soft px-1.5 py-0.5 text-[0.625rem] font-medium text-accent">
                         <Star className="h-2.5 w-2.5 fill-current" />
                         重要
                       </span>
                     )}
                   </div>
                   {(showDate || item.time) && (
-                    <div className="mt-0.5 flex items-center gap-2 text-[11px] text-ink-muted">
+                    <div className="mt-0.5 flex items-center gap-2 text-[0.6875rem] text-ink-muted">
                       {showDate && (
                         <span className="metric-num">
                           {item.date.slice(5)}
@@ -246,10 +246,10 @@ export function ScheduleView({
       {/* Header */}
       <section className="flex items-center justify-between gap-3 pt-1">
         <div className="flex items-baseline gap-2">
-          <h1 className="text-[22px] font-semibold tracking-tight text-ink">
+          <h1 className="text-[1.375rem] font-semibold tracking-tight text-ink">
             {isPrts ? '行动排期' : '日程'}
           </h1>
-          {isPrts && <span className="meta-label text-[10px] text-ink-muted">OPS</span>}
+          {isPrts && <span className="meta-label text-[0.625rem] text-ink-muted">OPS</span>}
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
@@ -278,13 +278,13 @@ export function ScheduleView({
           {upcomingEvents.map((ev) => (
             <span
               key={ev.id}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] ${
+              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[0.6875rem] ${
                 ev.kind === 'anniversary'
                   ? 'bg-accent-soft text-accent'
                   : 'bg-card text-ink-secondary'
               }`}
             >
-              <span className="meta-label text-[10px] text-accent">
+              <span className="meta-label text-[0.625rem] text-accent">
                 {formatOffsetLabel(ev.offsetDays, theme)}
               </span>
               <span className="text-ink">{ev.name}</span>
@@ -331,10 +331,9 @@ export function ScheduleView({
       >
         <form onSubmit={handleSubmitSchedule} className="space-y-4 text-xs">
           <div className="space-y-1.5">
-            <label className="text-[11px] text-ink-secondary">事项名称 *</label>
+            <label className="text-[0.6875rem] text-ink-secondary">事项名称 *</label>
             <input
               type="text"
-              autoFocus
               required
               maxLength={40}
               value={title}
@@ -345,7 +344,7 @@ export function ScheduleView({
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-[11px] text-ink-secondary">日期</label>
+            <label className="text-[0.6875rem] text-ink-secondary">日期</label>
             <div className="grid grid-cols-3 gap-1.5">
               {[
                 { label: '今天', val: todayKey },
@@ -356,7 +355,7 @@ export function ScheduleView({
                   key={preset.label}
                   type="button"
                   onClick={() => setDate(preset.val)}
-                  className={`rounded-xl py-1.5 text-[11px] transition-colors ${
+                  className={`rounded-xl py-1.5 text-[0.6875rem] transition-colors ${
                     date === preset.val
                       ? 'bg-accent font-medium text-accent-ink'
                       : 'bg-card-elevated text-ink-secondary hover:text-ink'
@@ -376,14 +375,14 @@ export function ScheduleView({
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-[11px] text-ink-secondary">具体时间（选填，如 08:30）</label>
+            <label className="text-[0.6875rem] text-ink-secondary">具体时间（选填，如 08:30）</label>
             <input
               type="time"
               value={time}
               onChange={(e) => setTime(e.target.value)}
               className="surface-control metric-num w-full px-3 py-2 text-sm"
             />
-            <p className="text-[10px] text-ink-muted">
+            <p className="text-[0.625rem] text-ink-muted">
               若为明早 09:30 前的日程，晚间播报会自动提醒你早点休息。
             </p>
           </div>
@@ -401,7 +400,7 @@ export function ScheduleView({
               <Star className={`h-3.5 w-3.5 ${important ? 'fill-current' : ''}`} />
               标记为「重要」事项
             </span>
-            <span className="text-[10px]">{important ? '提前 2-3 天预告' : '普通'}</span>
+            <span className="text-[0.625rem]">{important ? '提前 2-3 天预告' : '普通'}</span>
           </button>
 
           <button
@@ -424,7 +423,7 @@ export function ScheduleView({
         <div className="space-y-5 text-xs">
           <form onSubmit={handleSubmitAnniversary} className="space-y-3 rounded-2xl bg-card-elevated/60 p-3.5">
             <div className="space-y-1">
-              <label className="text-[11px] text-ink-secondary">纪念日名称 *</label>
+              <label className="text-[0.6875rem] text-ink-secondary">纪念日名称 *</label>
               <input
                 type="text"
                 maxLength={24}
@@ -439,7 +438,7 @@ export function ScheduleView({
               <button
                 type="button"
                 onClick={() => setAnnType('solar')}
-                className={`rounded-xl py-1.5 text-[11px] transition-colors ${
+                className={`rounded-xl py-1.5 text-[0.6875rem] transition-colors ${
                   annType === 'solar'
                     ? 'bg-accent font-medium text-accent-ink'
                     : 'bg-card text-ink-secondary'
@@ -450,7 +449,7 @@ export function ScheduleView({
               <button
                 type="button"
                 onClick={() => setAnnType('lunar')}
-                className={`rounded-xl py-1.5 text-[11px] transition-colors ${
+                className={`rounded-xl py-1.5 text-[0.6875rem] transition-colors ${
                   annType === 'lunar'
                     ? 'bg-accent font-medium text-accent-ink'
                     : 'bg-card text-ink-secondary'
@@ -497,7 +496,7 @@ export function ScheduleView({
             <button
               type="button"
               onClick={() => setAnnRepeat((v) => !v)}
-              className="flex w-full items-center justify-between rounded-xl bg-card px-3 py-2 text-[11px] text-ink-secondary"
+              className="flex w-full items-center justify-between rounded-xl bg-card px-3 py-2 text-[0.6875rem] text-ink-secondary"
             >
               <span className="inline-flex items-center gap-1.5">
                 <Repeat className="h-3 w-3 text-accent" />
@@ -519,7 +518,7 @@ export function ScheduleView({
 
           {/* Existing Anniversaries */}
           <div className="space-y-2">
-            <div className="meta-label text-[10px] text-ink-muted">
+            <div className="meta-label text-[0.625rem] text-ink-muted">
               已保存的纪念日（{anniversaries.length}）
             </div>
             {anniversaries.length === 0 ? (
@@ -534,7 +533,7 @@ export function ScheduleView({
                 >
                   <div className="min-w-0">
                     <div className="truncate text-xs font-medium text-ink">{ann.name}</div>
-                    <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-ink-muted">
+                    <div className="mt-0.5 flex items-center gap-1.5 text-[0.625rem] text-ink-muted">
                       <span className="rounded bg-card px-1.5 py-0.5 text-accent">
                         {ann.calendarType === 'lunar' ? '农历' : '公历'}
                       </span>

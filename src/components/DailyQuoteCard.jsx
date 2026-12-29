@@ -118,7 +118,7 @@ export function DailyQuoteCard({ theme, quoteMode = 'auto', customQuotes = [], t
         <p className="prts-serif text-xs leading-relaxed text-ink-secondary">
           {quote?.text}
           {quote?.from && (
-            <span className="ml-1.5 text-[11px] text-ink-muted">· {quote.from}</span>
+            <span className="ml-1.5 text-[0.6875rem] text-ink-muted">· {quote.from}</span>
           )}
         </p>
       </div>

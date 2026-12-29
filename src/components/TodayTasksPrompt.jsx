@@ -8,14 +8,14 @@ export function TodayTasksPrompt({ theme, tasks = [], onToggleComplete, onGoSche
   return (
     <section className="surface-card space-y-2.5 p-4">
       <div className="flex items-center justify-between gap-2">
-        <div className="text-[11px] font-medium text-accent">
+        <div className="text-[0.6875rem] font-medium text-accent">
           {isPrts ? `今日待办 (${tasks.length})` : `今日未完成 · ${tasks.length}`}
         </div>
         {onGoSchedule && (
           <button
             type="button"
             onClick={onGoSchedule}
-            className="text-[11px] text-ink-muted hover:text-accent"
+            className="text-[0.6875rem] text-ink-muted hover:text-accent"
           >
             全部日程
           </button>
@@ -37,13 +37,13 @@ export function TodayTasksPrompt({ theme, tasks = [], onToggleComplete, onGoSche
             )}
             <span className="min-w-0 flex-1 truncate text-xs text-ink">{task.title}</span>
             {task.time && (
-              <span className="metric-num inline-flex shrink-0 items-center gap-1 text-[10px] text-ink-muted">
+              <span className="metric-num inline-flex shrink-0 items-center gap-1 text-[0.625rem] text-ink-muted">
                 <Clock className="h-2.5 w-2.5" />
                 {task.time}
               </span>
             )}
             {task.important && (
-              <span className="shrink-0 rounded-md bg-accent-soft px-1.5 py-0.5 text-[9px] text-accent">
+              <span className="shrink-0 rounded-md bg-accent-soft px-1.5 py-0.5 text-[0.5625rem] text-accent">
                 重要
               </span>
             )}

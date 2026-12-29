@@ -880,7 +880,7 @@ export default function App() {
     return (
       <div className="flex min-h-[100dvh] w-full items-center justify-center px-5 py-10">
         {exitToastNode}
-        <div className="surface-card w-full max-w-[460px] space-y-4 p-5 text-xs md:p-6">
+        <div className="surface-card w-full max-w-[28.75rem] space-y-4 p-5 text-xs md:p-6">
           <div className="flex items-start gap-3">
             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-danger" />
             <div className="space-y-1">
@@ -892,7 +892,7 @@ export default function App() {
           </div>
 
           {corruptedState.error && (
-            <div className="rounded-xl bg-card-elevated px-3 py-2 font-mono text-[11px] leading-relaxed text-ink-muted break-all">
+            <div className="rounded-xl bg-card-elevated px-3 py-2 font-mono text-[0.6875rem] leading-relaxed text-ink-muted break-all">
               {corruptedState.error}
             </div>
           )}
@@ -980,7 +980,7 @@ export default function App() {
     <div className="app-shell flex flex-col md:flex-row">
       {/* Landscape / Tablet / Desktop Left Sidebar (>=768px) */}
       <aside
-        className={`hidden md:sticky md:top-0 md:flex md:h-[100dvh] md:w-[76px] md:shrink-0 md:flex-col md:justify-between md:px-2.5 md:py-5 lg:w-[224px] lg:px-4 ${
+        className={`hidden md:sticky md:top-0 md:flex md:h-[100dvh] md:w-[4.75rem] md:shrink-0 md:flex-col md:justify-between md:px-2.5 md:py-5 lg:w-[14.5rem] lg:px-4 ${
           isPrts ? 'md:border-r md:border-line' : 'md:border-r md:border-white/[0.05]'
         } bg-bg/95`}
       >
@@ -993,7 +993,7 @@ export default function App() {
                   <div className="meta-label text-xs font-bold tracking-widest text-ink">
                     RHODES<span className="mx-1 text-accent">//</span>PRTS
                   </div>
-                  <div className="flex items-center gap-1.5 text-[10px] text-ink-muted">
+                  <div className="flex items-center gap-1.5 text-[0.625rem] text-ink-muted">
                     <span className="prts-online" />
                     终端已连接
                   </div>
@@ -1006,7 +1006,7 @@ export default function App() {
                 </div>
                 <div className="hidden leading-tight lg:block">
                   <div className="text-sm font-semibold tracking-wide text-ink">晚间简报</div>
-                  <div className="text-[10px] text-ink-muted">Evening Log</div>
+                  <div className="text-[0.625rem] text-ink-muted">Evening Log</div>
                 </div>
               </div>
             )}
@@ -1017,12 +1017,12 @@ export default function App() {
               <span
                 aria-hidden="true"
                 style={{
-                  transform: `translateY(${trackedSidebarIndex * 44}px)`,
+                  transform: `translateY(calc(${trackedSidebarIndex} * 2.75rem))`,
                 }}
                 className="pointer-events-none absolute left-1.5 top-0 z-10 flex h-10 items-center transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
               >
                 <span
-                  className={`h-4 w-[3px] rounded-full bg-accent/90 shadow-[0_0_8px_rgba(34,187,255,0.55)] transition-all duration-200 ${
+                  className={`h-4 w-[3px] rounded-full bg-accent/90 shadow-[0_0_8px_rgba(34,187,255,0.55)] transition-[transform,opacity] duration-200 ${
                     sidebarMainIndex >= 0
                       ? 'scale-y-100 opacity-100'
                       : 'scale-y-50 opacity-0'
@@ -1039,7 +1039,7 @@ export default function App() {
                   type="button"
                   onClick={() => navigateTab(item.id)}
                   title={isPrts ? item.prts : item.label}
-                  className={`relative flex h-10 items-center justify-center gap-3 rounded-xl px-2.5 text-xs transition-all duration-200 lg:justify-start lg:pl-4 lg:pr-3 ${
+                  className={`relative flex h-10 items-center justify-center gap-3 rounded-xl px-2.5 text-xs transition-colors duration-200 lg:justify-start lg:pl-4 lg:pr-3 ${
                     active
                       ? isPrts
                         ? 'bg-accent-soft font-medium text-accent ring-1 ring-inset ring-accent/25'
@@ -1047,12 +1047,12 @@ export default function App() {
                       : 'text-ink-muted hover:bg-card hover:text-ink'
                   }`}
                 >
-                  <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={active ? 2.2 : 1.75} />
+                  <Icon className="h-[1.125rem] w-[1.125rem] shrink-0" strokeWidth={active ? 2.2 : 1.75} />
                   <span className="hidden lg:inline">
                     {isPrts ? item.prts : item.label}
                   </span>
                   {isPrts && (
-                    <span className="meta-label ml-auto hidden text-[9px] opacity-60 lg:inline">
+                    <span className="meta-label ml-auto hidden text-[0.5625rem] opacity-60 lg:inline">
                       {item.code}
                     </span>
                   )}
@@ -1072,7 +1072,7 @@ export default function App() {
                 type="button"
                 onClick={() => navigateTab(SETTINGS_NAV_ITEM.id)}
                 title={isPrts ? SETTINGS_NAV_ITEM.prts : SETTINGS_NAV_ITEM.label}
-                className={`relative flex h-10 w-full items-center justify-center gap-3 rounded-xl px-2.5 text-xs transition-all duration-200 lg:justify-start lg:pl-4 lg:pr-3 ${
+                className={`relative flex h-10 w-full items-center justify-center gap-3 rounded-xl px-2.5 text-xs transition-colors duration-200 lg:justify-start lg:pl-4 lg:pr-3 ${
                   active
                     ? isPrts
                       ? 'bg-accent-soft font-medium text-accent ring-1 ring-inset ring-accent/25'
@@ -1083,17 +1083,17 @@ export default function App() {
                 {isPrts && (
                   <span
                     aria-hidden="true"
-                    className={`pointer-events-none absolute left-1.5 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-full bg-accent/90 shadow-[0_0_8px_rgba(34,187,255,0.55)] transition-all duration-200 ${
+                    className={`pointer-events-none absolute left-1.5 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-full bg-accent/90 shadow-[0_0_8px_rgba(34,187,255,0.55)] transition-[transform,opacity] duration-200 ${
                       active ? 'scale-y-100 opacity-100' : 'scale-y-50 opacity-0'
                     }`}
                   />
                 )}
-                <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={active ? 2.2 : 1.75} />
+                <Icon className="h-[1.125rem] w-[1.125rem] shrink-0" strokeWidth={active ? 2.2 : 1.75} />
                 <span className="hidden lg:inline">
                   {isPrts ? SETTINGS_NAV_ITEM.prts : SETTINGS_NAV_ITEM.label}
                 </span>
                 {isPrts && (
-                  <span className="meta-label ml-auto hidden text-[9px] opacity-60 lg:inline">
+                  <span className="meta-label ml-auto hidden text-[0.5625rem] opacity-60 lg:inline">
                     {SETTINGS_NAV_ITEM.code}
                   </span>
                 )}
@@ -1114,7 +1114,7 @@ export default function App() {
       <div className="flex min-w-0 flex-1 flex-col">
         {isPrts && <div className="prts-stripe hidden w-full md:block" />}
         {storageWarning && (
-          <div className="flex flex-wrap items-center justify-between gap-2 bg-danger/15 px-4 py-2 text-[11px] text-danger">
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-danger/15 px-4 py-2 text-[0.6875rem] text-danger">
             <span>本地存储空间不足，当前改动可能未保存，建议立即导出备份。</span>
             <div className="flex items-center gap-3 shrink-0">
               <button
@@ -1135,7 +1135,7 @@ export default function App() {
           </div>
         )}
         {draftRestored && activeTab === 'record' && (
-          <div className="flex flex-wrap items-center justify-between gap-2 bg-accent-soft px-4 py-2 text-[11px] text-accent">
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-accent-soft px-4 py-2 text-[0.6875rem] text-accent">
             <span>已自动恢复上次未保存的草稿。</span>
             <div className="flex items-center gap-3 shrink-0">
               <button
@@ -1166,7 +1166,7 @@ export default function App() {
                     <div className="meta-label text-xs font-bold tracking-widest text-ink">
                       RHODES ISLAND<span className="mx-1 text-accent">//</span>PRTS
                     </div>
-                    <div className="flex items-center gap-1.5 text-[10px] text-ink-muted">
+                    <div className="flex items-center gap-1.5 text-[0.625rem] text-ink-muted">
                       <span className="prts-online" />
                       罗德岛终端 · 已连接
                     </div>
@@ -1188,7 +1188,7 @@ export default function App() {
         </header>
 
         {/* Main Content */}
-        <main className="mx-auto w-full max-w-[680px] flex-1 md:max-w-[1040px] md:px-3 md:pt-3 lg:px-8 lg:pt-5">
+        <main className="mx-auto w-full max-w-[680px] flex-1 md:max-w-[65rem] md:px-3 md:pt-3 lg:px-8 lg:pt-5">
         {activeTab === 'record' && (
           <RecordView
             theme={state.theme}
@@ -1413,12 +1413,12 @@ export default function App() {
                 key={item.id}
                 type="button"
                 onClick={() => navigateTab(item.id)}
-                className={`relative flex flex-col items-center justify-center gap-1 py-2 text-[11px] transition-colors duration-200 ${
+                className={`relative flex flex-col items-center justify-center gap-1 py-2 text-[0.6875rem] transition-colors duration-200 ${
                   active ? 'text-accent' : 'text-ink-muted hover:text-ink-secondary'
                 }`}
               >
-                <Icon className="h-[18px] w-[18px]" strokeWidth={active ? 2.2 : 1.75} />
-                <span className={isPrts ? 'meta-label text-[10px]' : 'font-medium'}>
+                <Icon className="h-[1.125rem] w-[1.125rem]" strokeWidth={active ? 2.2 : 1.75} />
+                <span className={isPrts ? 'meta-label text-[0.625rem]' : 'font-medium'}>
                   {isPrts ? item.prts : item.label}
                 </span>
               </button>

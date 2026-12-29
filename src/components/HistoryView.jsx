@@ -16,7 +16,7 @@ export function HistoryView({ theme, entries, onSelectEntry, onDeleteEntry }) {
     <div className="animate-soft-in view-safe-pb space-y-4 px-5 pt-2">
       <section className="flex items-center justify-between gap-3 pt-1">
         <div className="flex items-baseline gap-2">
-          <h1 className="text-[22px] font-semibold tracking-tight text-ink">
+          <h1 className="text-[1.375rem] font-semibold tracking-tight text-ink">
             {isPrts ? '档案库' : '历史'}
           </h1>
           <span className="metric-num text-xs text-ink-muted">{sorted.length} 篇</span>
@@ -27,7 +27,7 @@ export function HistoryView({ theme, entries, onSelectEntry, onDeleteEntry }) {
           <button
             type="button"
             onClick={() => setMode('wall')}
-            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] transition-colors ${
+            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[0.6875rem] transition-colors ${
               mode === 'wall'
                 ? 'bg-accent font-medium text-accent-ink'
                 : 'text-ink-muted hover:text-ink'
@@ -39,7 +39,7 @@ export function HistoryView({ theme, entries, onSelectEntry, onDeleteEntry }) {
           <button
             type="button"
             onClick={() => setMode('list')}
-            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] transition-colors ${
+            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[0.6875rem] transition-colors ${
               mode === 'list'
                 ? 'bg-accent font-medium text-accent-ink'
                 : 'text-ink-muted hover:text-ink'
@@ -70,7 +70,7 @@ export function HistoryView({ theme, entries, onSelectEntry, onDeleteEntry }) {
                       {formatDateDisplay(item.date, theme)}
                     </div>
                     {item.updatedAt && (
-                      <div className="metric-num mt-0.5 text-[10px] text-ink-muted">
+                      <div className="metric-num mt-0.5 text-[0.625rem] text-ink-muted">
                         更新于 {formatTimeShort(item.updatedAt)}
                       </div>
                     )}
@@ -98,7 +98,7 @@ export function HistoryView({ theme, entries, onSelectEntry, onDeleteEntry }) {
                 )}
 
                 {(item.steps || item.sleepHours || item.bodyTags?.length > 0 || item.keywords?.length > 0) && (
-                  <div className="flex flex-wrap items-center gap-2 text-[11px] text-ink-secondary">
+                  <div className="flex flex-wrap items-center gap-2 text-[0.6875rem] text-ink-secondary">
                     {item.steps ? (
                       <span className="metric-num inline-flex items-center gap-1 rounded-lg bg-card-elevated px-2 py-0.5">
                         <Footprints className="h-3 w-3 text-accent" />
@@ -117,7 +117,7 @@ export function HistoryView({ theme, entries, onSelectEntry, onDeleteEntry }) {
                       </span>
                     ))}
                     {item.keywords?.map((kw) => (
-                      <span key={`kw_${kw}`} className="rounded-lg bg-card-elevated px-2 py-0.5 text-[10px] text-ink-muted">
+                      <span key={`kw_${kw}`} className="rounded-lg bg-card-elevated px-2 py-0.5 text-[0.625rem] text-ink-muted">
                         #{kw}
                       </span>
                     ))}
@@ -136,7 +136,7 @@ export function HistoryView({ theme, entries, onSelectEntry, onDeleteEntry }) {
                   <button
                     type="button"
                     onClick={() => onSelectEntry(item.date)}
-                    className="meta-label text-[11px] text-ink-secondary hover:text-accent"
+                    className="meta-label text-[0.6875rem] text-ink-secondary hover:text-accent"
                   >
                     载入编辑 →
                   </button>
@@ -163,7 +163,7 @@ export function HistoryView({ theme, entries, onSelectEntry, onDeleteEntry }) {
               的记录吗？此操作无法撤销。
             </p>
             {(pendingDeleteItem.summary || pendingDeleteItem.diary?.trim()) && (
-              <div className="rounded-xl bg-card-elevated p-3 text-[11px] leading-relaxed text-ink-secondary">
+              <div className="rounded-xl bg-card-elevated p-3 text-[0.6875rem] leading-relaxed text-ink-secondary">
                 {(pendingDeleteItem.diary?.trim() || pendingDeleteItem.summary).slice(0, 120)}
                 {(pendingDeleteItem.diary?.trim() || pendingDeleteItem.summary).length > 120
                   ? '…'
