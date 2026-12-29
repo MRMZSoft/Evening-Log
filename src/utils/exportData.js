@@ -31,7 +31,7 @@ export function exportEntriesToMarkdown(entries = {}, userName = '') {
 
   const today = getTodayKey();
   const header = [
-    '# 晚间记录 · 日记导出',
+    '# 晚间简报 · 日记导出',
     '',
     `- **导出日期**：${today}`,
     userName?.trim() ? `- **记录者**：${userName.trim()}` : null,

@@ -189,7 +189,7 @@ export async function testApiConnection(apiConfig) {
   }
 
   const endpoint = resolveChatEndpoint(apiConfig.baseUrl);
-  const model = apiConfig?.model?.trim() || 'deepseek-chat';
+  const model = apiConfig?.model?.trim() || 'deepseek-flash';
   const start = performance.now();
 
   try {
@@ -256,7 +256,7 @@ export async function generateBroadcastWithApi({
   }
 
   const endpoint = resolveChatEndpoint(apiConfig.baseUrl);
-  const model = apiConfig?.model?.trim() || 'deepseek-chat';
+  const model = apiConfig?.model?.trim() || 'deepseek-flash';
 
   const hasCalendar = Array.isArray(calendarEvents) && calendarEvents.length > 0;
   const hasSchedule = Boolean(
@@ -338,7 +338,7 @@ export async function generateBroadcastWithApi({
     const hasReasoning = Boolean(choice?.message?.reasoning_content);
     throw new Error(
       reason === 'length' || hasReasoning
-        ? `模型「${model}」把输出额度用在了思考过程上，正文为空（finish_reason: ${reason}）。请在设置中把 Model 改为 deepseek-chat 后重试。`
+        ? `模型「${model}」把输出额度用在了思考过程上，正文为空（finish_reason: ${reason}）。请在设置中把 Model 改为 deepseek-flash 后重试。`
         : `模型返回正文为空（finish_reason: ${reason}），请重试或检查 Model 名称。`
     );
   }
@@ -352,7 +352,7 @@ export async function extractMemoryWithApi({ apiConfig, entry }) {
   if (!apiKey || !entry?.diary?.trim()) return null;
 
   const endpoint = resolveChatEndpoint(apiConfig.baseUrl);
-  const model = apiConfig?.model?.trim() || 'deepseek-chat';
+  const model = apiConfig?.model?.trim() || 'deepseek-flash';
 
   try {
     const res = await fetch(endpoint, {
@@ -608,7 +608,7 @@ export async function generateAutoDiaryWithApi({ apiConfig, factsText, userName,
   if (!factsText?.trim()) throw new Error('今日暂无可汇总的数据');
 
   const endpoint = resolveChatEndpoint(apiConfig.baseUrl);
-  const model = apiConfig?.model?.trim() || 'deepseek-chat';
+  const model = apiConfig?.model?.trim() || 'deepseek-flash';
 
   const res = await fetchJsonWithTimeout(
     endpoint,

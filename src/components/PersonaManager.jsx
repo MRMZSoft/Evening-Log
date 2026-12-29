@@ -2,7 +2,6 @@ import React, { useRef, useState } from 'react';
 import {
   Check,
   ChevronDown,
-  ChevronUp,
   Download,
   FileJson,
   FileText,
@@ -12,6 +11,7 @@ import {
 } from 'lucide-react';
 import { PERSONA_JSON_TEMPLATE } from '../data/presets';
 import { Avatar } from './Avatar';
+import { Collapsible } from './Collapsible';
 import { SideDrawer } from './SideDrawer';
 import { fileToAvatarDataUrl } from '../utils/image';
 
@@ -93,16 +93,22 @@ export function PersonaManager({
   const [formRules, setFormRules] = useState('');
   const [formSamples, setFormSamples] = useState('');
 
-  const handleDownloadTemplate = () => {
-    const blob = new Blob([JSON.stringify(PERSONA_JSON_TEMPLATE, null, 2)], {
+  const triggerJsonDownload = (data, filename) => {
+    const blob = new Blob([JSON.stringify(data, null, 2)], {
       type: 'application/json;charset=utf-8',
     });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'persona-template.json';
+    a.download = filename;
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const handleDownloadTemplate = () => {
+    triggerJsonDownload(PERSONA_JSON_TEMPLATE, 'persona-template.json');
   };
 
   const handleExportPersona = (persona) => {
@@ -112,15 +118,7 @@ export function PersonaManager({
       rules: persona.rules || [],
       sampleLines: persona.sampleLines || [],
     };
-    const blob = new Blob([JSON.stringify(clean, null, 2)], {
-      type: 'application/json;charset=utf-8',
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `persona-${persona.shortName || 'style'}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    triggerJsonDownload(clean, `persona-${persona.shortName || 'style'}.json`);
   };
 
   const handleFileChange = async (e) => {
@@ -231,7 +229,7 @@ export function PersonaManager({
                 >
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-sm font-medium text-ink">{p.name}</span>
-                    <span className="meta-label bg-card-elevated px-1.5 py-0.5 text-[9px] text-ink-muted">
+                    <span className="meta-label bg-card-elevated px-1.5 py-0.5 text-[0.5625rem] text-ink-muted">
                       {p.builtin ? '内置' : '自定义'}
                     </span>
                   </div>
@@ -246,19 +244,19 @@ export function PersonaManager({
                   className="p-1 text-ink-muted hover:text-ink"
                   aria-label="展开详情"
                 >
-                  {expanded ? (
-                    <ChevronUp className="h-4 w-4" />
-                  ) : (
-                    <ChevronDown className="h-4 w-4" />
-                  )}
+                  <ChevronDown
+                    className={`h-4 w-4 transition-transform duration-200 ${
+                      expanded ? 'rotate-180' : ''
+                    }`}
+                  />
                 </button>
               </div>
 
-              {expanded && (
+              <Collapsible open={expanded}>
                 <div className="space-y-2.5 border-t border-line-subtle px-3.5 pb-3.5 pt-3 text-xs">
                   {p.rules?.length > 0 && (
                     <div className="space-y-1">
-                      <div className="meta-label text-[10px] text-ink-muted">表达规则</div>
+                      <div className="meta-label text-[0.625rem] text-ink-muted">表达规则</div>
                       <ul className="list-inside list-disc space-y-0.5 text-ink-secondary">
                         {p.rules.map((r, i) => (
                           <li key={i}>{r}</li>
@@ -268,7 +266,7 @@ export function PersonaManager({
                   )}
                   {p.sampleLines?.length > 0 && (
                     <div className="space-y-1">
-                      <div className="meta-label text-[10px] text-ink-muted">
+                      <div className="meta-label text-[0.625rem] text-ink-muted">
                         参考台词（{p.sampleLines.length}）
                       </div>
                       <div className="space-y-1">
@@ -287,14 +285,14 @@ export function PersonaManager({
                     <button
                       type="button"
                       onClick={() => setAvatarTargetId(p.id)}
-                      className="inline-flex items-center gap-1 text-[11px] text-accent hover:opacity-80"
+                      className="inline-flex items-center gap-1 text-[0.6875rem] text-accent hover:opacity-80"
                     >
                       自定义头像
                     </button>
                     <button
                       type="button"
                       onClick={() => handleExportPersona(p)}
-                      className="inline-flex items-center gap-1 text-[11px] text-ink-muted hover:text-ink"
+                      className="inline-flex items-center gap-1 text-[0.6875rem] text-ink-muted hover:text-ink"
                     >
                       <Download className="h-3 w-3" />
                       导出 JSON
@@ -303,7 +301,7 @@ export function PersonaManager({
                       <button
                         type="button"
                         onClick={() => onDeletePersona(p.id)}
-                        className="inline-flex items-center gap-1 text-[11px] text-danger/80 hover:text-danger"
+                        className="inline-flex items-center gap-1 text-[0.6875rem] text-danger/80 hover:text-danger"
                       >
                         <Trash2 className="h-3 w-3" />
                         删除风格
@@ -311,7 +309,7 @@ export function PersonaManager({
                     )}
                   </div>
                 </div>
-              )}
+              </Collapsible>
             </div>
           );
         })}
@@ -325,12 +323,12 @@ export function PersonaManager({
             setFeedback(null);
             setImportMode(importMode === 'json' ? null : 'json');
           }}
-          className={`theme-btn-ghost flex items-center justify-center gap-1.5 py-2.5 text-xs ${
+          className={`theme-btn-ghost flex items-center justify-center gap-1.5 px-2 py-2.5 text-xs ${
             importMode === 'json' ? 'border-accent text-accent' : ''
           }`}
         >
-          <FileJson className="h-3.5 w-3.5" />
-          导入 JSON 文件
+          <FileJson className="h-3.5 w-3.5 shrink-0" />
+          <span>导入 JSON</span>
         </button>
         <button
           type="button"
@@ -338,12 +336,12 @@ export function PersonaManager({
             setFeedback(null);
             setImportMode(importMode === 'text' ? null : 'text');
           }}
-          className={`theme-btn-ghost flex items-center justify-center gap-1.5 py-2.5 text-xs ${
+          className={`theme-btn-ghost flex items-center justify-center gap-1.5 px-2 py-2.5 text-xs ${
             importMode === 'text' ? 'border-accent text-accent' : ''
           }`}
         >
-          <FileText className="h-3.5 w-3.5" />
-          粘贴台词新建
+          <FileText className="h-3.5 w-3.5 shrink-0" />
+          <span>粘贴新建</span>
         </button>
       </div>
 
@@ -417,7 +415,7 @@ export function PersonaManager({
             <div className="bg-danger/10 px-3 py-2 text-danger">{feedback.msg}</div>
           )}
           <div className="space-y-1">
-            <label className="text-[11px] text-ink-secondary">风格名称 *</label>
+            <label className="text-[0.6875rem] text-ink-secondary">风格名称 *</label>
             <input
               type="text"
               value={formName}
@@ -427,7 +425,7 @@ export function PersonaManager({
             />
           </div>
           <div className="space-y-1">
-            <label className="text-[11px] text-ink-secondary">风格定位 / 语气说明</label>
+            <label className="text-[0.6875rem] text-ink-secondary">风格定位 / 语气说明</label>
             <textarea
               rows={2}
               value={formDesc}
@@ -437,7 +435,7 @@ export function PersonaManager({
             />
           </div>
           <div className="space-y-1">
-            <label className="text-[11px] text-ink-secondary">参考台词（每行一句）</label>
+            <label className="text-[0.6875rem] text-ink-secondary">参考台词（每行一句）</label>
             <textarea
               rows={4}
               value={formSamples}
@@ -447,7 +445,7 @@ export function PersonaManager({
             />
           </div>
           <div className="space-y-1">
-            <label className="text-[11px] text-ink-secondary">附加规则（选填，每行一条）</label>
+            <label className="text-[0.6875rem] text-ink-secondary">附加规则（选填，每行一条）</label>
             <textarea
               rows={2}
               value={formRules}

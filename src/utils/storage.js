@@ -7,7 +7,10 @@ import {
 } from '../data/presets';
 import { getTodayKey } from '../utils/date';
 
-const STORAGE_KEY = 'evening_diary_app_v1';
+export const STORAGE_KEY = 'evening_diary_app_v1';
+export const DRAFT_STORAGE_KEY = 'evening_diary_draft_v1';
+export const QUOTE_CACHE_KEY = 'evening_diary_daily_quote_v1';
+const CORRUPTED_BACKUP_PREFIX = 'evening_diary_corrupted_backup_';
 
 export function createEmptyEntry(dateKey = getTodayKey(), theme = 'minimal') {
   return {
@@ -75,20 +78,33 @@ export function createDefaultState() {
   };
 }
 
-export function loadState() {
+export function loadInitialState() {
   const defaults = createDefaultState();
+  let raw = null;
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return defaults;
+    raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) {
+      return { state: defaults, corrupted: false, corruptedBackupKey: null, corruptedError: null };
+    }
     const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return defaults;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('本地状态格式异常（非 JSON 对象）');
+    }
+
+    const rawApi = parsed.apiConfig || {};
+    const migratedApi =
+      !rawApi.apiKey?.trim() &&
+      rawApi.model === 'deepseek-chat' &&
+      (!rawApi.baseUrl || rawApi.baseUrl === DEFAULT_API_CONFIG.baseUrl)
+        ? { ...rawApi, model: DEFAULT_API_CONFIG.model }
+        : rawApi;
 
     const merged = {
       ...defaults,
       ...parsed,
       apiConfig: {
         ...DEFAULT_API_CONFIG,
-        ...(parsed.apiConfig || {}),
+        ...migratedApi,
       },
       weatherConfig: {
         ...DEFAULT_WEATHER_CONFIG,
@@ -143,9 +159,105 @@ export function loadState() {
       merged.activePersonaId = BUILTIN_PERSONAS[0].id;
     }
 
-    return merged;
+    return { state: merged, corrupted: false, corruptedBackupKey: null, corruptedError: null };
+  } catch (err) {
+    let backupKey = null;
+    if (raw) {
+      backupKey = `${CORRUPTED_BACKUP_PREFIX}${Date.now()}`;
+      try {
+        localStorage.setItem(backupKey, raw);
+      } catch {
+        // Quota may be full; keep original STORAGE_KEY untouched by blocking overwrite in App
+        backupKey = STORAGE_KEY;
+      }
+    }
+    console.warn('Failed to parse persisted state:', err);
+    return {
+      state: defaults,
+      corrupted: Boolean(raw),
+      corruptedBackupKey: backupKey,
+      corruptedError: err?.message || '数据解析失败',
+    };
+  }
+}
+
+export function loadState() {
+  return loadInitialState().state;
+}
+
+export function loadDraftEntry() {
+  try {
+    const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || !parsed.date || !parsed.entry) {
+      return null;
+    }
+    return parsed;
   } catch {
-    return defaults;
+    return null;
+  }
+}
+
+export function saveDraftEntry(dateKey, entry) {
+  if (!dateKey || !entry) return false;
+  try {
+    localStorage.setItem(
+      DRAFT_STORAGE_KEY,
+      JSON.stringify({
+        date: dateKey,
+        entry,
+        savedAt: Date.now(),
+      })
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function clearDraftEntry() {
+  try {
+    localStorage.removeItem(DRAFT_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export function exportRawLocalStorageBackup(corruptedBackupKey = null) {
+  try {
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      rawMainState: localStorage.getItem(STORAGE_KEY),
+      rawDraft: localStorage.getItem(DRAFT_STORAGE_KEY),
+      rawCorruptedBackup:
+        corruptedBackupKey && corruptedBackupKey !== STORAGE_KEY
+          ? localStorage.getItem(corruptedBackupKey)
+          : null,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: 'application/json;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `evening-diary-raw-rescue-${getTodayKey()}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function clearCorruptedBackup(backupKey) {
+  if (!backupKey || backupKey === STORAGE_KEY) return;
+  try {
+    localStorage.removeItem(backupKey);
+  } catch {
+    // ignore
   }
 }
 
@@ -166,6 +278,8 @@ export function saveState(state) {
 export function clearAllStorage() {
   try {
     localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(DRAFT_STORAGE_KEY);
+    localStorage.removeItem(QUOTE_CACHE_KEY);
   } catch {
     // ignore
   }

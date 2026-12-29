@@ -1,12 +1,12 @@
 {
-  "name": "晚间记录 · Evening Log",
-  "short_name": "晚间记录",
+  "name": "晚间简报 · Evening Log",
+  "short_name": "晚间简报",
   "description": "移动端优先的晚间日记、天气记忆与语音播报应用",
   "lang": "zh-CN",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "orientation": "portrait",
+  "orientation": "any",
   "background_color": "#101113",
   "theme_color": "#101113",
   "icons": [

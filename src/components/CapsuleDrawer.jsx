@@ -281,7 +281,7 @@ export function CapsuleDrawer({
                         : '按住说话'}
                 </span>
               </button>
-              <p className="text-center text-[10px] text-ink-muted">
+              <p className="text-center text-[0.625rem] text-ink-muted">
                 首次使用请先在系统弹窗中允许麦克风，然后再次按住录音。最长 2 分钟。
               </p>
             </>
@@ -293,7 +293,7 @@ export function CapsuleDrawer({
 
           {recorded && previewUrl && (
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-[11px] text-ink-secondary">
+              <div className="flex items-center justify-between text-[0.6875rem] text-ink-secondary">
                 <span>试听（{formatCapsuleDuration(recorded.durationSec)}）</span>
                 <button
                   type="button"
@@ -320,7 +320,7 @@ export function CapsuleDrawer({
           )}
 
           <div className="space-y-1.5">
-            <div className="meta-label flex items-center gap-1 text-[10px] text-ink-muted">
+            <div className="meta-label flex items-center gap-1 text-[0.625rem] text-ink-muted">
               <Hourglass className="h-3 w-3 text-accent" />
               解封日期
             </div>
@@ -332,7 +332,7 @@ export function CapsuleDrawer({
                     key={p.label}
                     type="button"
                     onClick={() => setUnlockDate(val)}
-                    className={`rounded-lg py-1.5 text-[10px] transition-colors ${
+                    className={`rounded-lg py-1.5 text-[0.625rem] transition-colors ${
                       unlockDate === val
                         ? 'bg-accent font-medium text-accent-ink'
                         : 'bg-card text-ink-secondary hover:text-ink'
@@ -343,13 +343,15 @@ export function CapsuleDrawer({
                 );
               })}
             </div>
-            <input
-              type="date"
-              min={tomorrowKey}
-              value={unlockDate}
-              onChange={(e) => setUnlockDate(e.target.value)}
-              className="surface-control metric-num w-full px-3 py-2 text-xs"
-            />
+            <div className="flex min-w-0">
+              <input
+                type="date"
+                min={tomorrowKey}
+                value={unlockDate}
+                onChange={(e) => setUnlockDate(e.target.value)}
+                className="surface-control metric-num min-w-0 flex-1 px-3 py-2 text-xs"
+              />
+            </div>
           </div>
 
           <button
@@ -375,7 +377,7 @@ export function CapsuleDrawer({
 
         {/* 胶囊列表 */}
         <div className="space-y-2">
-          <div className="meta-label text-[10px] text-ink-muted">
+          <div className="meta-label text-[0.625rem] text-ink-muted">
             已封存的胶囊（{capsules.length}）
           </div>
           {sorted.length === 0 ? (
@@ -396,14 +398,14 @@ export function CapsuleDrawer({
                         )}
                         <span className="truncate text-xs font-medium text-ink">{c.title}</span>
                       </div>
-                      <div className="metric-num mt-0.5 text-[10px] text-ink-muted">
+                      <div className="metric-num mt-0.5 text-[0.625rem] text-ink-muted">
                         录制于 {c.recordedDate} · {formatCapsuleDuration(c.durationSec)}
                       </div>
                     </div>
                     <button
                       type="button"
                       onClick={() => handleDelete(c)}
-                      className={`shrink-0 p-1 text-[10px] transition-colors ${
+                      className={`shrink-0 p-1 text-[0.625rem] transition-colors ${
                         confirmDeleteId === c.id ? 'text-danger' : 'text-ink-muted hover:text-danger'
                       }`}
                       aria-label="删除胶囊"
@@ -413,7 +415,7 @@ export function CapsuleDrawer({
                   </div>
 
                   {locked ? (
-                    <div className="flex items-center justify-between rounded-lg bg-bg/50 px-2.5 py-1.5 text-[11px] text-ink-secondary">
+                    <div className="flex items-center justify-between rounded-lg bg-bg/50 px-2.5 py-1.5 text-[0.6875rem] text-ink-secondary">
                       <span>已封存 · 暂时无法播放</span>
                       <span className="metric-num text-accent">
                         {days} 天后（{c.unlockDate}）
@@ -423,7 +425,7 @@ export function CapsuleDrawer({
                     <button
                       type="button"
                       onClick={() => handleTogglePlay(c)}
-                      className="theme-btn-primary flex w-full items-center justify-center gap-1.5 py-2 text-[11px]"
+                      className="theme-btn-primary flex w-full items-center justify-center gap-1.5 py-2 text-[0.6875rem]"
                     >
                       {playingId === c.id ? (
                         <Pause className="h-3.5 w-3.5" />

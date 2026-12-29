@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { BookOpen, CalendarClock, PenLine, Radio, Settings } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, BookOpen, CalendarClock, Download, PenLine, Radio, Settings } from 'lucide-react';
 import { ThemeToggle } from './components/ThemeToggle';
 import { RhodesMark } from './components/RhodesMark';
 import { OnboardingWizard } from './components/OnboardingWizard';
@@ -13,7 +13,10 @@ import { getTodayKey } from './utils/date';
 import { buildScheduleContext } from './utils/calendarEvents';
 import { enrichEntryMemory } from './utils/memory';
 import { clearAudioCache, pruneCachedAudio } from './utils/audioCache';
-import { scheduleTomorrowMorningNotification } from './services/morningNotification';
+import {
+  cancelMorningNotification,
+  scheduleTomorrowMorningNotification,
+} from './services/morningNotification';
 import { CapsuleDrawer } from './components/CapsuleDrawer';
 import { fetchWeather, isWeatherCacheFresh } from './services/weatherApi';
 import { generateAutoDiaryWithApi } from './services/broadcastApi';
@@ -22,20 +25,34 @@ import { clearAllCapsuleAudio, getDueCapsules } from './utils/capsuleStore';
 import {
   checkMediaPermission,
   checkUsagePermission,
+  clearNativeDeviceData,
+  exitNativeApp,
   getTodaySongs,
   getTodayUsageStats,
   isDeviceInsightsAvailable,
   markBroadcastGenerated,
+  onNativeBackButton,
   onOpenTabRequest,
   syncChargeInviteConfig,
 } from './services/deviceInsights';
 import { useAmbientAudio } from './hooks/useAmbientAudio';
+import { useBackHandler } from './hooks/useBackHandler';
+import {
+  attachWebBackBridge,
+  BACK_PRIORITY,
+  dispatchBackNavigation,
+} from './utils/backNavigation';
 import {
   clearAllStorage,
+  clearCorruptedBackup,
+  clearDraftEntry,
   createDefaultState,
   createEmptyEntry,
+  exportRawLocalStorageBackup,
   getAllPersonas,
-  loadState,
+  loadDraftEntry,
+  loadInitialState,
+  saveDraftEntry,
   saveState,
   scaleStatusValue,
 } from './utils/storage';
@@ -48,31 +65,101 @@ const NAV_ITEMS = [
   { id: 'settings', label: '设置', prts: '终端设定', code: 'CFG', icon: Settings },
 ];
 
-export default function App() {
-  const [state, setState] = useState(() => loadState());
-  const [activeTab, setActiveTab] = useState('record');
-  const [todayKey, setTodayKey] = useState(() => getTodayKey());
-  const [editingDate, setEditingDate] = useState(() => getTodayKey());
-  const [draftEntry, setDraftEntry] = useState(() => {
-    const initial = loadState();
-    const today = getTodayKey();
-    const existing = initial.entries[today];
-    if (existing) {
-      const targetMax = initial.theme === 'prts' ? 135 : 100;
+const SIDEBAR_MAIN_NAV = NAV_ITEMS.filter((item) => item.id !== 'settings');
+const SETTINGS_NAV_ITEM = NAV_ITEMS.find((item) => item.id === 'settings');
+
+function buildInitialDraft(initialState, today) {
+  const targetMax = initialState.theme === 'prts' ? 135 : 100;
+  const existing = initialState.entries?.[today];
+  const savedDraft = loadDraftEntry();
+
+  if (savedDraft && savedDraft.date === today && savedDraft.entry) {
+    const existingUpdatedAt = existing?.updatedAt ? Date.parse(existing.updatedAt) : 0;
+    const draftSavedAt = Number(savedDraft.savedAt) || 0;
+    if (!existing || (draftSavedAt > 0 && draftSavedAt > existingUpdatedAt)) {
       return {
+        entry: {
+          ...createEmptyEntry(today, initialState.theme),
+          ...savedDraft.entry,
+          date: today,
+          statusValue: scaleStatusValue(
+            savedDraft.entry.statusValue,
+            savedDraft.entry.statusMax || 100,
+            targetMax
+          ),
+          statusMax: targetMax,
+        },
+        restored: true,
+      };
+    }
+  }
+
+  if (existing) {
+    return {
+      entry: {
         ...existing,
         statusValue: scaleStatusValue(existing.statusValue, existing.statusMax || 100, targetMax),
         statusMax: targetMax,
-      };
-    }
-    return createEmptyEntry(today, initial.theme);
+      },
+      restored: false,
+    };
+  }
+
+  return { entry: createEmptyEntry(today, initialState.theme), restored: false };
+}
+
+export default function App() {
+  const [initialBoot] = useState(() => {
+    const boot = loadInitialState();
+    const today = getTodayKey();
+    const draftInit = buildInitialDraft(boot.state, today);
+    return { ...boot, today, draftInit };
   });
+
+  const [state, setState] = useState(initialBoot.state);
+  const [corruptedState, setCorruptedState] = useState(() => ({
+    active: initialBoot.corrupted,
+    backupKey: initialBoot.corruptedBackupKey,
+    error: initialBoot.corruptedError,
+    exported: false,
+  }));
+  const [tabStack, setTabStack] = useState(['record']);
+  const activeTab = tabStack[tabStack.length - 1];
+  const [cameFromHistory, setCameFromHistory] = useState(false);
+  const lastBackAtRef = useRef(0);
+  const lastSidebarMainIndexRef = useRef(0);
+  const exitToastTimerRef = useRef(null);
+  const [exitToastVisible, setExitToastVisible] = useState(false);
+
+  const navigateTab = useCallback((nextTab, { keepHistoryOrigin = false } = {}) => {
+    if (nextTab === 'record' && !keepHistoryOrigin) {
+      setCameFromHistory(false);
+    }
+    setTabStack((prev) => {
+      const current = prev[prev.length - 1];
+      if (current === nextTab) return prev;
+      if (nextTab === 'record') return ['record'];
+      const filtered = prev.filter((t) => t !== nextTab);
+      return [...filtered, nextTab];
+    });
+  }, []);
+
+  const popTab = useCallback(() => {
+    setTabStack((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev));
+  }, []);
+
+  const [todayKey, setTodayKey] = useState(initialBoot.today);
+  const [editingDate, setEditingDate] = useState(initialBoot.today);
+  const [draftEntry, setDraftEntry] = useState(initialBoot.draftInit.entry);
+  const [draftRestored, setDraftRestored] = useState(initialBoot.draftInit.restored);
+  const draftDirtyRef = useRef(false);
   const [savedFlash, setSavedFlash] = useState(false);
   const [openAnniversaryFlag, setOpenAnniversaryFlag] = useState(false);
   const [isVoiceActive, setIsVoiceActive] = useState(false);
   const [storageWarning, setStorageWarning] = useState(false);
   const [zeroInputLoading, setZeroInputLoading] = useState(false);
   const [autoBroadcastSignal, setAutoBroadcastSignal] = useState(0);
+  const [stopAudioSignal, setStopAudioSignal] = useState(0);
   const [capsuleDrawerOpen, setCapsuleDrawerOpen] = useState(false);
 
   // Lift ambient audio to App so it keeps playing smoothly across tab switches
@@ -100,23 +187,11 @@ export default function App() {
         const wasOnPreviousToday = editingDate === todayKey;
         setTodayKey(current);
         if (wasOnPreviousToday) {
+          draftDirtyRef.current = false;
+          const draftInit = buildInitialDraft(state, current);
           setEditingDate(current);
-          setDraftEntry((prev) => {
-            if (prev.date === current) return prev;
-            const existing = state.entries[current];
-            const targetMax = state.theme === 'prts' ? 135 : 100;
-            return existing
-              ? {
-                  ...existing,
-                  statusValue: scaleStatusValue(
-                    existing.statusValue,
-                    existing.statusMax || 100,
-                    targetMax
-                  ),
-                  statusMax: targetMax,
-                }
-              : createEmptyEntry(current, state.theme);
-          });
+          setDraftEntry((prev) => (prev.date === current ? prev : draftInit.entry));
+          setDraftRestored(draftInit.restored);
         }
       }
     };
@@ -140,13 +215,25 @@ export default function App() {
     }
   }, [state.theme]);
 
-  // Persist state to localStorage with quota error notice
+  // Persist state to localStorage with quota error notice (blocked while corrupted state awaits user action)
   useEffect(() => {
+    if (corruptedState.active) return;
     const res = saveState(state);
-    if (res && res.quotaExceeded) {
+    if (res && res.ok) {
+      setStorageWarning(false);
+    } else if (res && res.quotaExceeded) {
       setStorageWarning(true);
     }
-  }, [state]);
+  }, [state, corruptedState.active]);
+
+  // Debounced auto-save for unsaved diary draft so mobile background kills never wipe in-progress text
+  useEffect(() => {
+    if (corruptedState.active || !draftDirtyRef.current) return undefined;
+    const timer = setTimeout(() => {
+      saveDraftEntry(editingDate, draftEntry);
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [draftEntry, editingDate, corruptedState.active]);
 
   const personas = useMemo(
     () => getAllPersonas(state.customPersonas),
@@ -230,7 +317,7 @@ export default function App() {
 
   const handleOpenAnniversaries = () => {
     setOpenAnniversaryFlag(true);
-    setActiveTab('schedule');
+    navigateTab('schedule');
   };
 
   const handleSyncInsights = useCallback(({ usageStats, songsData }) => {
@@ -311,9 +398,46 @@ export default function App() {
   // 点击原生通知后直接打开播报页
   useEffect(() => {
     return onOpenTabRequest((tab) => {
-      if (tab === 'broadcast') setActiveTab('broadcast');
+      if (tab === 'broadcast') navigateTab('broadcast');
     });
+  }, [navigateTab]);
+
+  // 统一接入系统返回键/手势：Android 原生走 OnBackPressedCallback，Web/PWA 走 History 哨兵
+  useEffect(() => {
+    if (isDeviceInsightsAvailable()) {
+      return onNativeBackButton(() => {
+        const { handled } = dispatchBackNavigation();
+        if (handled) return;
+
+        const now = Date.now();
+        if (now - lastBackAtRef.current < 2000) {
+          if (exitToastTimerRef.current) {
+            clearTimeout(exitToastTimerRef.current);
+            exitToastTimerRef.current = null;
+          }
+          setExitToastVisible(false);
+          exitNativeApp();
+          return;
+        }
+        lastBackAtRef.current = now;
+        setExitToastVisible(true);
+        if (exitToastTimerRef.current) clearTimeout(exitToastTimerRef.current);
+        exitToastTimerRef.current = setTimeout(() => {
+          setExitToastVisible(false);
+          exitToastTimerRef.current = null;
+        }, 2000);
+      });
+    }
+
+    return attachWebBackBridge();
   }, []);
+
+  useEffect(
+    () => () => {
+      if (exitToastTimerRef.current) clearTimeout(exitToastTimerRef.current);
+    },
+    []
+  );
 
   const handleScheduleMorningPush = useCallback(
     async (overrides = {}) => {
@@ -374,7 +498,25 @@ export default function App() {
   };
 
   const handleUpdateDraft = (patch) => {
+    draftDirtyRef.current = true;
     setDraftEntry((prev) => ({ ...prev, ...patch }));
+  };
+
+  const handleDiscardDraft = () => {
+    draftDirtyRef.current = false;
+    clearDraftEntry();
+    setDraftRestored(false);
+    const existing = state.entries[editingDate];
+    const targetMax = state.theme === 'prts' ? 135 : 100;
+    setDraftEntry(
+      existing
+        ? {
+            ...existing,
+            statusValue: scaleStatusValue(existing.statusValue, existing.statusMax || 100, targetMax),
+            statusMax: targetMax,
+          }
+        : createEmptyEntry(editingDate, state.theme)
+    );
   };
 
   const handleSaveEntry = () => {
@@ -387,6 +529,9 @@ export default function App() {
       updatedAt: new Date().toISOString(),
     };
     const finalized = enrichEntryMemory(baseEntry);
+    draftDirtyRef.current = false;
+    clearDraftEntry();
+    setDraftRestored(false);
     setDraftEntry(finalized);
     setState((prev) => ({
       ...prev,
@@ -411,6 +556,11 @@ export default function App() {
         updatedAt: new Date().toISOString(),
       };
       const finalized = enrichEntryMemory(baseEntry);
+      if (targetDate === editingDate) {
+        draftDirtyRef.current = false;
+        clearDraftEntry();
+        setDraftRestored(false);
+      }
       setDraftEntry((prev) => (prev.date === targetDate ? finalized : prev));
       setState((prev) => ({
         ...prev,
@@ -514,7 +664,7 @@ export default function App() {
       setEditingDate(today);
       setDraftEntry(nextEntry);
       handleCommitEntry(nextEntry);
-      setActiveTab('broadcast');
+      navigateTab('broadcast');
       setAutoBroadcastSignal((n) => n + 1);
     } finally {
       setZeroInputLoading(false);
@@ -555,35 +705,49 @@ export default function App() {
     const existing = state.entries[dateKey];
     if (existing) {
       const targetMax = state.theme === 'prts' ? 135 : 100;
+      draftDirtyRef.current = false;
+      setDraftRestored(false);
+      setCameFromHistory(true);
       setEditingDate(dateKey);
       setDraftEntry({
         ...existing,
         statusValue: scaleStatusValue(existing.statusValue, existing.statusMax || 100, targetMax),
         statusMax: targetMax,
       });
-      setActiveTab('record');
+      navigateTab('record', { keepHistoryOrigin: true });
     }
   };
 
-  const handleBackToToday = () => {
+  const handleBackToToday = useCallback(() => {
     const today = getTodayKey();
-    const existing = state.entries[today];
-    const targetMax = state.theme === 'prts' ? 135 : 100;
+    draftDirtyRef.current = false;
+    setCameFromHistory(false);
+    const draftInit = buildInitialDraft(state, today);
     setEditingDate(today);
-    setDraftEntry(
-      existing
-        ? {
-            ...existing,
-            statusValue: scaleStatusValue(
-              existing.statusValue,
-              existing.statusMax || 100,
-              targetMax
-            ),
-            statusMax: targetMax,
-          }
-        : createEmptyEntry(today, state.theme)
-    );
-  };
+    setDraftEntry(draftInit.entry);
+    setDraftRestored(draftInit.restored);
+  }, [state]);
+
+  const handleBackFromPastDate = useCallback(() => {
+    const returnToHistory = cameFromHistory;
+    handleBackToToday();
+    if (returnToHistory) {
+      navigateTab('history');
+    }
+  }, [cameFromHistory, handleBackToToday, navigateTab]);
+
+  const isMainShellActive = state.onboardingCompleted && !corruptedState.active;
+  const isEditingPastDate = isMainShellActive && activeTab === 'record' && editingDate !== todayKey;
+
+  useBackHandler(isEditingPastDate, handleBackFromPastDate, {
+    priority: BACK_PRIORITY.SUBVIEW,
+    depth: cameFromHistory ? 2 : 1,
+  });
+
+  useBackHandler(isMainShellActive && tabStack.length > 1, popTab, {
+    priority: BACK_PRIORITY.TAB,
+    depth: Math.max(0, tabStack.length - 1),
+  });
 
   const handleDeleteEntry = (dateKey) => {
     setState((prev) => {
@@ -592,6 +756,9 @@ export default function App() {
       return { ...prev, entries: copy };
     });
     if (dateKey === editingDate) {
+      draftDirtyRef.current = false;
+      clearDraftEntry();
+      setDraftRestored(false);
       setDraftEntry(createEmptyEntry(dateKey, state.theme));
     }
   };
@@ -637,6 +804,10 @@ export default function App() {
   };
 
   const handleRestoreBackup = (normalizedState) => {
+    draftDirtyRef.current = false;
+    clearDraftEntry();
+    setDraftRestored(false);
+    setStopAudioSignal((n) => n + 1);
     setState((prev) => ({
       ...normalizedState,
       capsules: normalizedState.capsules?.length ? normalizedState.capsules : prev.capsules || [],
@@ -661,15 +832,22 @@ export default function App() {
   };
 
   const handleResetAll = () => {
+    draftDirtyRef.current = false;
+    setDraftRestored(false);
+    setStorageWarning(false);
+    setStopAudioSignal((n) => n + 1);
     clearAllStorage();
     clearAudioCache();
     clearAllCapsuleAudio();
+    cancelMorningNotification();
+    clearNativeDeviceData();
     const fresh = createDefaultState();
     setState(fresh);
     const today = getTodayKey();
     setEditingDate(today);
     setDraftEntry(createEmptyEntry(today, fresh.theme));
-    setActiveTab('record');
+    setCapsuleDrawerOpen(false);
+    navigateTab('record');
   };
 
   // Always feed TODAY's entry to BroadcastView so viewing/editing a past archived diary
@@ -688,9 +866,77 @@ export default function App() {
     return createEmptyEntry(todayKey, state.theme);
   }, [editingDate, todayKey, draftEntry, state.entries, state.theme]);
 
+  const exitToastNode = exitToastVisible ? (
+    <div
+      role="status"
+      aria-live="polite"
+      className="pointer-events-none fixed bottom-24 left-1/2 z-[60] -translate-x-1/2 whitespace-nowrap rounded-full border border-line bg-card-elevated/95 px-4 py-2 text-xs text-ink shadow-lg backdrop-blur-md animate-soft-in"
+    >
+      {state.theme === 'prts' ? '再按一次返回退出终端' : '再按一次返回退出应用'}
+    </div>
+  ) : null;
+
+  if (corruptedState.active) {
+    return (
+      <div className="flex min-h-[100dvh] w-full items-center justify-center px-5 py-10">
+        {exitToastNode}
+        <div className="surface-card w-full max-w-[28.75rem] space-y-4 p-5 text-xs md:p-6">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-danger" />
+            <div className="space-y-1">
+              <h1 className="text-base font-semibold text-ink">检测到本地存储数据异常</h1>
+              <p className="leading-relaxed text-ink-secondary">
+                为了防止覆盖你的历史日记，应用已暂停自动写入并保留了原始数据副本。建议先导出原始数据，再选择初始化。
+              </p>
+            </div>
+          </div>
+
+          {corruptedState.error && (
+            <div className="rounded-xl bg-card-elevated px-3 py-2 font-mono text-[0.6875rem] leading-relaxed text-ink-muted break-all">
+              {corruptedState.error}
+            </div>
+          )}
+
+          {corruptedState.exported && (
+            <div className="rounded-lg bg-ok/10 px-3 py-2 text-ok">
+              已导出原始损坏数据文件，请妥善保存以便后续修复。
+            </div>
+          )}
+
+          <div className="space-y-2 pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                const ok = exportRawLocalStorageBackup(corruptedState.backupKey);
+                if (ok) {
+                  setCorruptedState((prev) => ({ ...prev, exported: true }));
+                }
+              }}
+              className="theme-btn-primary flex w-full items-center justify-center gap-2 py-2.5 text-xs"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>导出原始损坏数据</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                clearCorruptedBackup(corruptedState.backupKey);
+                setCorruptedState({ active: false, backupKey: null, error: null, exported: false });
+              }}
+              className="theme-btn-ghost w-full py-2.5 text-xs text-danger"
+            >
+              忽略并初始化为默认状态
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (!state.onboardingCompleted) {
     return (
       <div>
+        {exitToastNode}
         <OnboardingWizard
           theme={state.theme}
           userName={state.userName}
@@ -719,50 +965,230 @@ export default function App() {
   }
 
   const isPrts = state.theme === 'prts';
+  const activeNavIndex = Math.max(
+    0,
+    NAV_ITEMS.findIndex((item) => item.id === activeTab)
+  );
+  const sidebarMainIndex = SIDEBAR_MAIN_NAV.findIndex((item) => item.id === activeTab);
+  if (sidebarMainIndex >= 0) {
+    lastSidebarMainIndexRef.current = sidebarMainIndex;
+  }
+  const trackedSidebarIndex =
+    sidebarMainIndex >= 0 ? sidebarMainIndex : lastSidebarMainIndexRef.current;
 
   return (
-    <div className="app-shell flex flex-col">
-      {storageWarning && (
-        <div className="flex items-center justify-between gap-2 bg-danger/15 px-4 py-2 text-[11px] text-danger">
-          <span>本地存储空间已接近上限，建议导出备份或删减部分自定义头像。</span>
-          <button
-            type="button"
-            onClick={() => setStorageWarning(false)}
-            className="shrink-0 underline"
-          >
-            知道了
-          </button>
-        </div>
-      )}
-      {/* Sticky Minimal Top Header */}
-      <header className="sticky top-0 z-20 bg-bg/85 backdrop-blur-md">
-        <div className="flex items-center justify-between px-5 py-3.5">
-          <div className="flex items-center gap-2">
+    <div className="app-shell flex flex-col md:flex-row">
+      {/* Landscape / Tablet / Desktop Left Sidebar (>=768px) */}
+      <aside
+        className={`hidden md:sticky md:top-0 md:flex md:h-[100dvh] md:w-[4.75rem] md:shrink-0 md:flex-col md:justify-between md:px-2.5 md:py-5 lg:w-[14.5rem] lg:px-4 ${
+          isPrts ? 'md:border-r md:border-line' : 'md:border-r md:border-white/[0.05]'
+        } bg-bg/95`}
+      >
+        <div className="space-y-5">
+          <div className="flex items-center justify-center lg:justify-start lg:px-2">
             {isPrts ? (
-              <>
+              <div className="flex items-center gap-2.5">
                 <RhodesMark size={28} />
-                <div className="leading-tight">
+                <div className="hidden leading-tight lg:block">
                   <div className="meta-label text-xs font-bold tracking-widest text-ink">
-                    RHODES ISLAND<span className="mx-1 text-accent">//</span>PRTS
+                    RHODES<span className="mx-1 text-accent">//</span>PRTS
                   </div>
-                  <div className="flex items-center gap-1.5 text-[10px] text-ink-muted">
+                  <div className="flex items-center gap-1.5 text-[0.625rem] text-ink-muted">
                     <span className="prts-online" />
-                    罗德岛终端 · 已连接
+                    终端已连接
                   </div>
                 </div>
-              </>
+              </div>
             ) : (
-              <span className="text-sm font-medium tracking-wide text-ink">晚间记录</span>
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-accent-soft text-accent">
+                  <Radio className="h-4 w-4" />
+                </div>
+                <div className="hidden leading-tight lg:block">
+                  <div className="text-sm font-semibold tracking-wide text-ink">晚间简报</div>
+                  <div className="text-[0.625rem] text-ink-muted">Evening Log</div>
+                </div>
+              </div>
             )}
           </div>
 
-          <ThemeToggle theme={state.theme} onToggle={handleToggleTheme} compact />
+          <nav className="relative flex flex-col gap-1" aria-label="主导航">
+            {isPrts && (
+              <span
+                aria-hidden="true"
+                style={{
+                  transform: `translateY(calc(${trackedSidebarIndex} * 2.75rem))`,
+                }}
+                className="pointer-events-none absolute left-1.5 top-0 z-10 flex h-10 items-center transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+              >
+                <span
+                  className={`h-4 w-[3px] rounded-full bg-accent/90 shadow-[0_0_8px_rgba(34,187,255,0.55)] transition-[transform,opacity] duration-200 ${
+                    sidebarMainIndex >= 0
+                      ? 'scale-y-100 opacity-100'
+                      : 'scale-y-50 opacity-0'
+                  }`}
+                />
+              </span>
+            )}
+            {SIDEBAR_MAIN_NAV.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => navigateTab(item.id)}
+                  title={isPrts ? item.prts : item.label}
+                  className={`relative flex h-10 items-center justify-center gap-3 rounded-xl px-2.5 text-xs transition-colors duration-200 lg:justify-start lg:pl-4 lg:pr-3 ${
+                    active
+                      ? isPrts
+                        ? 'bg-accent-soft font-medium text-accent ring-1 ring-inset ring-accent/25'
+                        : 'bg-accent-soft font-medium text-accent'
+                      : 'text-ink-muted hover:bg-card hover:text-ink'
+                  }`}
+                >
+                  <Icon className="h-[1.125rem] w-[1.125rem] shrink-0" strokeWidth={active ? 2.2 : 1.75} />
+                  <span className="hidden lg:inline">
+                    {isPrts ? item.prts : item.label}
+                  </span>
+                  {isPrts && (
+                    <span className="meta-label ml-auto hidden text-[0.5625rem] opacity-60 lg:inline">
+                      {item.code}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
         </div>
-        {isPrts && <div className="prts-stripe w-full" />}
-      </header>
 
-      {/* Main Content */}
-      <main className="flex-1">
+        {/* Bottom utility cluster: Settings + Theme Switcher */}
+        <div className="flex flex-col items-center gap-2.5 border-t border-line-subtle pt-3 lg:items-stretch">
+          {SETTINGS_NAV_ITEM && (() => {
+            const Icon = SETTINGS_NAV_ITEM.icon;
+            const active = activeTab === SETTINGS_NAV_ITEM.id;
+            return (
+              <button
+                type="button"
+                onClick={() => navigateTab(SETTINGS_NAV_ITEM.id)}
+                title={isPrts ? SETTINGS_NAV_ITEM.prts : SETTINGS_NAV_ITEM.label}
+                className={`relative flex h-10 w-full items-center justify-center gap-3 rounded-xl px-2.5 text-xs transition-colors duration-200 lg:justify-start lg:pl-4 lg:pr-3 ${
+                  active
+                    ? isPrts
+                      ? 'bg-accent-soft font-medium text-accent ring-1 ring-inset ring-accent/25'
+                      : 'bg-accent-soft font-medium text-accent'
+                    : 'text-ink-muted hover:bg-card hover:text-ink'
+                }`}
+              >
+                {isPrts && (
+                  <span
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute left-1.5 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-full bg-accent/90 shadow-[0_0_8px_rgba(34,187,255,0.55)] transition-[transform,opacity] duration-200 ${
+                      active ? 'scale-y-100 opacity-100' : 'scale-y-50 opacity-0'
+                    }`}
+                  />
+                )}
+                <Icon className="h-[1.125rem] w-[1.125rem] shrink-0" strokeWidth={active ? 2.2 : 1.75} />
+                <span className="hidden lg:inline">
+                  {isPrts ? SETTINGS_NAV_ITEM.prts : SETTINGS_NAV_ITEM.label}
+                </span>
+                {isPrts && (
+                  <span className="meta-label ml-auto hidden text-[0.5625rem] opacity-60 lg:inline">
+                    {SETTINGS_NAV_ITEM.code}
+                  </span>
+                )}
+              </button>
+            );
+          })()}
+
+          <ThemeToggle
+            theme={state.theme}
+            onToggle={handleToggleTheme}
+            onSelectTheme={handleSetTheme}
+            sidebarMode
+          />
+        </div>
+      </aside>
+
+      {/* Main Column */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {isPrts && <div className="prts-stripe hidden w-full md:block" />}
+        {storageWarning && (
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-danger/15 px-4 py-2 text-[0.6875rem] text-danger">
+            <span>本地存储空间不足，当前改动可能未保存，建议立即导出备份。</span>
+            <div className="flex items-center gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={() => exportRawLocalStorageBackup()}
+                className="font-medium underline"
+              >
+                导出备份
+              </button>
+              <button
+                type="button"
+                onClick={() => setStorageWarning(false)}
+                className="underline opacity-80"
+              >
+                知道了
+              </button>
+            </div>
+          </div>
+        )}
+        {draftRestored && activeTab === 'record' && (
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-accent-soft px-4 py-2 text-[0.6875rem] text-accent">
+            <span>已自动恢复上次未保存的草稿。</span>
+            <div className="flex items-center gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={handleDiscardDraft}
+                className="underline opacity-85 hover:opacity-100"
+              >
+                丢弃草稿
+              </button>
+              <button
+                type="button"
+                onClick={() => setDraftRestored(false)}
+                className="font-medium underline"
+              >
+                知道了
+              </button>
+            </div>
+          </div>
+        )}
+        {/* Sticky Minimal Top Header (Mobile & Foldable <768px; >=768px uses left sidebar) */}
+        <header className="sticky top-0 z-20 w-full bg-bg/85 backdrop-blur-md md:hidden">
+          <div className="mx-auto flex w-full max-w-[680px] items-center justify-between px-5 py-3.5">
+            <div className="flex items-center gap-2">
+              {isPrts ? (
+                <>
+                  <RhodesMark size={28} />
+                  <div className="leading-tight">
+                    <div className="meta-label text-xs font-bold tracking-widest text-ink">
+                      RHODES ISLAND<span className="mx-1 text-accent">//</span>PRTS
+                    </div>
+                    <div className="flex items-center gap-1.5 text-[0.625rem] text-ink-muted">
+                      <span className="prts-online" />
+                      罗德岛终端 · 已连接
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <span className="text-sm font-medium tracking-wide text-ink">晚间简报</span>
+              )}
+            </div>
+
+            <ThemeToggle
+              theme={state.theme}
+              onToggle={handleToggleTheme}
+              onSelectTheme={handleSetTheme}
+              compact
+            />
+          </div>
+          {isPrts && <div className="prts-stripe w-full" />}
+        </header>
+
+        {/* Main Content */}
+        <main className="mx-auto w-full max-w-[680px] flex-1 md:max-w-[65rem] md:px-3 md:pt-3 lg:px-8 lg:pt-5">
         {activeTab === 'record' && (
           <RecordView
             theme={state.theme}
@@ -783,9 +1209,9 @@ export default function App() {
             onSaveEntry={handleSaveEntry}
             onAddBodyTag={handleAddBodyTag}
             onToggleSchedule={handleToggleSchedule}
-            onGoSchedule={() => setActiveTab('schedule')}
+            onGoSchedule={() => navigateTab('schedule')}
             onOpenAnniversaries={handleOpenAnniversaries}
-            onGoBroadcast={() => setActiveTab('broadcast')}
+            onGoBroadcast={() => navigateTab('broadcast')}
             onBackToToday={handleBackToToday}
             savedFlash={savedFlash}
           />
@@ -825,6 +1251,7 @@ export default function App() {
             ambient={ambient}
             dueCapsules={dueCapsules}
             autoGenerateSignal={autoBroadcastSignal}
+            stopAudioSignal={stopAudioSignal}
             deviceInsights={state.deviceInsights}
             flipToMuteEnabled={state.flipToMuteEnabled !== false}
             easterEggUnlocked={Boolean(state.easterEggUnlocked)}
@@ -851,10 +1278,10 @@ export default function App() {
             onScheduleMorningPush={handleScheduleMorningPush}
             onSyncInsights={handleSyncInsights}
             onToggleSchedule={handleToggleSchedule}
-            onGoSchedule={() => setActiveTab('schedule')}
+            onGoSchedule={() => navigateTab('schedule')}
             onOpenCapsules={() => setCapsuleDrawerOpen(true)}
             onAddBroadcast={handleAddBroadcast}
-            onGoSettings={() => setActiveTab('settings')}
+            onGoSettings={() => navigateTab('settings')}
           />
         </div>
 
@@ -940,7 +1367,8 @@ export default function App() {
             onResetAll={handleResetAll}
           />
         )}
-      </main>
+        </main>
+      </div>
 
       <CapsuleDrawer
         open={capsuleDrawerOpen}
@@ -959,13 +1387,24 @@ export default function App() {
         }
       />
 
-      {/* Fixed Bottom Navigation (Mobile-first) */}
+      {/* Full-bleed Fixed Bottom Navigation (<768px only; >=768px uses left sidebar) */}
       <nav
-        className={`bottom-safe-nav fixed bottom-0 left-1/2 z-30 w-full max-w-[480px] -translate-x-1/2 bg-bg/92 px-3 pt-2 backdrop-blur-md ${
+        className={`bottom-safe-nav fixed inset-x-0 bottom-0 z-30 w-full bg-bg/92 px-3 pt-2 backdrop-blur-md md:hidden ${
           isPrts ? 'border-t border-line' : 'border-t border-white/[0.04]'
         }`}
       >
-        <div className="grid grid-cols-5 gap-0.5">
+        <div className="relative mx-auto grid w-full max-w-[560px] grid-cols-5">
+          {isPrts && (
+            <span
+              aria-hidden="true"
+              style={{
+                transform: `translateX(${activeNavIndex * 100}%)`,
+              }}
+              className="pointer-events-none absolute left-0 top-0 flex w-1/5 justify-center transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+            >
+              <span className="h-[2.5px] w-7 rounded-full bg-accent/90 shadow-[0_0_8px_rgba(34,187,255,0.6)]" />
+            </span>
+          )}
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -973,16 +1412,13 @@ export default function App() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setActiveTab(item.id)}
-                className={`relative flex flex-col items-center justify-center gap-1 py-2 text-[11px] transition-colors ${
+                onClick={() => navigateTab(item.id)}
+                className={`relative flex flex-col items-center justify-center gap-1 py-2 text-[0.6875rem] transition-colors duration-200 ${
                   active ? 'text-accent' : 'text-ink-muted hover:text-ink-secondary'
                 }`}
               >
-                {active && isPrts && (
-                  <span className="absolute top-0 h-[2px] w-8 bg-accent" />
-                )}
-                <Icon className="h-[18px] w-[18px]" strokeWidth={active ? 2.2 : 1.75} />
-                <span className={isPrts ? 'meta-label text-[10px]' : 'font-medium'}>
+                <Icon className="h-[1.125rem] w-[1.125rem]" strokeWidth={active ? 2.2 : 1.75} />
+                <span className={isPrts ? 'meta-label text-[0.625rem]' : 'font-medium'}>
                   {isPrts ? item.prts : item.label}
                 </span>
               </button>
@@ -990,6 +1426,7 @@ export default function App() {
           })}
         </div>
       </nav>
+      {exitToastNode}
     </div>
   );
 }

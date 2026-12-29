@@ -105,7 +105,7 @@ export function RecordWall({ theme, entries, onSelectEntry }) {
   const todayKey = getTodayKey();
   const [selectedDate, setSelectedDate] = useState(null);
 
-  const days = useMemo(() => getRecentDays(35), []);
+  const days = useMemo(() => getRecentDays(35), [todayKey]);
   const litCount = useMemo(
     () => days.filter((d) => Boolean(entries?.[d.dateKey])).length,
     [days, entries]
@@ -127,7 +127,7 @@ export function RecordWall({ theme, entries, onSelectEntry }) {
       <div className="surface-card space-y-4 p-4">
         <div className="flex items-end justify-between gap-3">
           <div>
-            <div className="meta-label text-[10px] text-accent">
+            <div className="meta-label text-[0.625rem] text-accent">
               {isPrts ? 'RHODES DECK // 点亮宿舍' : '近 35 天情绪热力图'}
             </div>
             <div className="mt-0.5 text-sm font-medium text-ink">
@@ -142,54 +142,56 @@ export function RecordWall({ theme, entries, onSelectEntry }) {
               )}
             </div>
           </div>
-          <span className="text-[11px] text-ink-muted">
+          <span className="text-[0.6875rem] text-ink-muted">
             {isPrts ? '空置无惩罚' : '按自己的节奏来'}
           </span>
         </div>
 
         {/* PRTS Rhodes Island Deck Grid OR Minimal Heatmap */}
         {isPrts ? (
-          <div className="space-y-2.5">
-            {DECK_GROUPS.map((group, gIdx) => {
-              const slice = days.slice(gIdx * 7, (gIdx + 1) * 7);
-              return (
-                <div key={group.label} className="space-y-1">
-                  <div className="flex items-center justify-between text-[9px] text-ink-muted">
-                    <span className="meta-label tracking-wider">{group.label}</span>
-                    <span className="metric-num">
-                      {slice.filter((d) => Boolean(entries?.[d.dateKey])).length}/7
-                    </span>
+          <div className="space-y-3">
+            <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 md:gap-4">
+              {DECK_GROUPS.map((group, gIdx) => {
+                const slice = days.slice(gIdx * 7, (gIdx + 1) * 7);
+                return (
+                  <div key={group.label} className="space-y-1">
+                    <div className="flex items-center justify-between text-[0.5625rem] text-ink-muted">
+                      <span className="meta-label tracking-wider">{group.label}</span>
+                      <span className="metric-num">
+                        {slice.filter((d) => Boolean(entries?.[d.dateKey])).length}/7
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-7 gap-1.5 rounded-xl bg-bg/60 p-1.5">
+                      {slice.map((day) => {
+                        const entry = entries?.[day.dateKey];
+                        const style = getPrtsDormStyle(entry);
+                        const isToday = day.dateKey === todayKey;
+                        return (
+                          <button
+                            key={day.dateKey}
+                            type="button"
+                            onClick={() => setSelectedDate(day.dateKey)}
+                            style={style.style}
+                            className={`relative flex aspect-square flex-col items-center justify-center rounded-lg transition-transform active:scale-95 ${style.className} ${
+                              isToday ? 'ring-1 ring-white/75' : ''
+                            }`}
+                            aria-label={`${day.dateKey} ${entry ? '已点亮' : '未记录'}`}
+                          >
+                            <span className="metric-num text-[0.625rem] leading-none">{day.dayNum}</span>
+                            {style.lit && (
+                              <span className="mt-1 h-1 w-3 rounded-full bg-current opacity-80" />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                  <div className="grid grid-cols-7 gap-1.5 rounded-xl bg-bg/60 p-1.5">
-                    {slice.map((day) => {
-                      const entry = entries?.[day.dateKey];
-                      const style = getPrtsDormStyle(entry);
-                      const isToday = day.dateKey === todayKey;
-                      return (
-                        <button
-                          key={day.dateKey}
-                          type="button"
-                          onClick={() => setSelectedDate(day.dateKey)}
-                          style={style.style}
-                          className={`relative flex aspect-square flex-col items-center justify-center rounded-lg transition-transform active:scale-95 ${style.className} ${
-                            isToday ? 'ring-1 ring-white/75' : ''
-                          }`}
-                          aria-label={`${day.dateKey} ${entry ? '已点亮' : '未记录'}`}
-                        >
-                          <span className="metric-num text-[10px] leading-none">{day.dayNum}</span>
-                          {style.lit && (
-                            <span className="mt-1 h-1 w-3 rounded-full bg-current opacity-80" />
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
 
             {/* Subtle legend */}
-            <div className="flex items-center justify-end gap-3 pt-1 text-[10px] text-ink-muted">
+            <div className="flex items-center justify-end gap-3 pt-1 text-[0.625rem] text-ink-muted">
               <span className="inline-flex items-center gap-1">
                 <span className="h-2.5 w-2.5 rounded-sm border border-white/10 bg-white/[0.03]" />
                 静默
@@ -209,7 +211,7 @@ export function RecordWall({ theme, entries, onSelectEntry }) {
             </div>
           </div>
         ) : (
-          <div className="space-y-3">
+          <div className="mx-auto max-w-[27.5rem] space-y-3">
             <div className="grid grid-cols-7 gap-2">
               {days.map((day) => {
                 const entry = entries?.[day.dateKey];
@@ -226,12 +228,12 @@ export function RecordWall({ theme, entries, onSelectEntry }) {
                     }`}
                     aria-label={`${day.dateKey} ${entry ? '已记录' : '未记录'}`}
                   >
-                    <span className="metric-num text-[11px]">{day.dayNum}</span>
+                    <span className="metric-num text-[0.6875rem]">{day.dayNum}</span>
                   </button>
                 );
               })}
             </div>
-            <div className="flex items-center justify-between text-[10px] text-ink-muted">
+            <div className="flex items-center justify-between text-[0.625rem] text-ink-muted">
               <span>{days[0].month}/{days[0].dayNum} — 今天</span>
               <div className="flex items-center gap-1.5">
                 <span>低</span>
@@ -272,14 +274,14 @@ export function RecordWall({ theme, entries, onSelectEntry }) {
 
             {selectedSummary && (
               <div className="space-y-1">
-                <div className="meta-label text-[10px] text-ink-muted">当日摘要</div>
+                <div className="meta-label text-[0.625rem] text-ink-muted">当日摘要</div>
                 <p className="text-sm font-medium text-ink">{selectedSummary}</p>
               </div>
             )}
 
             {selectedKeywords.length > 0 && (
               <div className="space-y-1.5">
-                <div className="meta-label flex items-center gap-1 text-[10px] text-ink-muted">
+                <div className="meta-label flex items-center gap-1 text-[0.625rem] text-ink-muted">
                   <Sparkles className="h-3 w-3 text-accent" />
                   记忆关键词
                 </div>
@@ -287,7 +289,7 @@ export function RecordWall({ theme, entries, onSelectEntry }) {
                   {selectedKeywords.map((kw) => (
                     <span
                       key={kw}
-                      className="rounded-full bg-accent-soft px-2.5 py-1 text-[11px] text-accent"
+                      className="rounded-full bg-accent-soft px-2.5 py-1 text-[0.6875rem] text-accent"
                     >
                       #{kw}
                     </span>
@@ -297,7 +299,7 @@ export function RecordWall({ theme, entries, onSelectEntry }) {
             )}
 
             {(selectedEntry.steps || selectedEntry.sleepHours) && (
-              <div className="flex flex-wrap gap-2 text-[11px] text-ink-secondary">
+              <div className="flex flex-wrap gap-2 text-[0.6875rem] text-ink-secondary">
                 {selectedEntry.steps ? (
                   <span className="metric-num inline-flex items-center gap-1 rounded-lg bg-card-elevated px-2.5 py-1">
                     <Footprints className="h-3 w-3 text-accent" />
@@ -316,7 +318,7 @@ export function RecordWall({ theme, entries, onSelectEntry }) {
             {selectedEntry.bodyTags?.length > 0 && (
               <div className="flex flex-wrap gap-1.5">
                 {selectedEntry.bodyTags.map((tag) => (
-                  <span key={tag} className="rounded-lg bg-card-elevated px-2 py-0.5 text-[11px] text-ink-secondary">
+                  <span key={tag} className="rounded-lg bg-card-elevated px-2 py-0.5 text-[0.6875rem] text-ink-secondary">
                     {tag}
                   </span>
                 ))}
@@ -325,7 +327,7 @@ export function RecordWall({ theme, entries, onSelectEntry }) {
 
             {selectedEntry.diary?.trim() && (
               <div className="space-y-1 border-t border-line-subtle pt-3">
-                <div className="meta-label text-[10px] text-ink-muted">完整记录</div>
+                <div className="meta-label text-[0.625rem] text-ink-muted">完整记录</div>
                 <p className="prts-serif whitespace-pre-wrap text-sm leading-relaxed text-ink">
                   {selectedEntry.diary}
                 </p>

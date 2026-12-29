@@ -5,7 +5,7 @@ import { useEffect } from 'react';
 export function useMediaSession({
   title,
   artist,
-  album = '晚间记录 · Evening Log',
+  album = '晚间简报 · Evening Log',
   playbackState = 'none', // 'none' | 'paused' | 'playing'
   onPlay,
   onPause,

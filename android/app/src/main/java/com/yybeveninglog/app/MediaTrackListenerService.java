@@ -254,4 +254,11 @@ public class MediaTrackListenerService extends NotificationListenerService {
         }
         return result;
     }
+
+    public static synchronized void clearAll(Context ctx) {
+        try {
+            ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().clear().apply();
+        } catch (Exception ignored) {
+        }
+    }
 }
