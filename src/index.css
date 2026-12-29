@@ -184,72 +184,74 @@ body {
   background-repeat: no-repeat;
 }
 
-/* Theme-adaptive surfaces */
-.surface-card {
-  position: relative;
-  background-color: var(--card);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-card);
-  box-shadow: var(--card-shadow);
-  transition: background-color 0.2s ease, border-color 0.2s ease;
-}
+/* Theme-adaptive surfaces (layered so Tailwind utilities like border-accent / bg-accent-soft always override cleanly) */
+@layer components {
+  .surface-card {
+    position: relative;
+    background-color: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    box-shadow: var(--card-shadow);
+    transition: background-color 0.2s ease, border-color 0.2s ease;
+  }
 
-.surface-control {
-  background-color: var(--card-elevated);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-control);
-  color: var(--text-primary);
-  transition: border-color 0.15s ease, background-color 0.15s ease;
-}
+  .surface-control {
+    background-color: var(--card-elevated);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-control);
+    color: var(--text-primary);
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+  }
 
-[data-theme='minimal'] .surface-control {
-  border-color: transparent;
-}
+  :where([data-theme='minimal']) .surface-control {
+    border-color: transparent;
+  }
 
-.surface-control:focus {
-  outline: none;
-  border-color: var(--accent-border);
-}
+  .surface-control:focus {
+    outline: none;
+    border-color: var(--accent-border);
+  }
 
-.theme-pill {
-  border-radius: var(--radius-pill);
-}
+  .theme-pill {
+    border-radius: var(--radius-pill);
+  }
 
-.theme-btn-primary {
-  background-color: var(--accent);
-  color: var(--accent-ink);
-  border-radius: var(--radius-control);
-  font-weight: 600;
-  transition: opacity 0.15s ease, transform 0.1s ease;
-}
+  .theme-btn-primary {
+    background-color: var(--accent);
+    color: var(--accent-ink);
+    border-radius: var(--radius-control);
+    font-weight: 600;
+    transition: opacity 0.15s ease, transform 0.1s ease;
+  }
 
-.theme-btn-primary:hover:not(:disabled) {
-  opacity: 0.92;
-}
+  .theme-btn-primary:hover:not(:disabled) {
+    opacity: 0.92;
+  }
 
-.theme-btn-primary:active:not(:disabled) {
-  transform: scale(0.985);
-}
+  .theme-btn-primary:active:not(:disabled) {
+    transform: scale(0.985);
+  }
 
-.theme-btn-primary:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
+  .theme-btn-primary:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
 
-.theme-btn-ghost {
-  background-color: var(--card-elevated);
-  color: var(--text-primary);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  transition: border-color 0.15s ease, background-color 0.15s ease;
-}
+  .theme-btn-ghost {
+    background-color: var(--card-elevated);
+    color: var(--text-primary);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+  }
 
-[data-theme='minimal'] .theme-btn-ghost {
-  border-color: transparent;
-}
+  :where([data-theme='minimal']) .theme-btn-ghost {
+    border-color: transparent;
+  }
 
-.theme-btn-ghost:hover:not(:disabled) {
-  border-color: var(--border-strong);
+  .theme-btn-ghost:hover:not(:disabled) {
+    border-color: var(--border-strong);
+  }
 }
 
 /* PRTS monospace helper */

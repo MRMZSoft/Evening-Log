@@ -91,12 +91,20 @@ export function loadInitialState() {
       throw new Error('本地状态格式异常（非 JSON 对象）');
     }
 
+    const rawApi = parsed.apiConfig || {};
+    const migratedApi =
+      !rawApi.apiKey?.trim() &&
+      rawApi.model === 'deepseek-chat' &&
+      (!rawApi.baseUrl || rawApi.baseUrl === DEFAULT_API_CONFIG.baseUrl)
+        ? { ...rawApi, model: DEFAULT_API_CONFIG.model }
+        : rawApi;
+
     const merged = {
       ...defaults,
       ...parsed,
       apiConfig: {
         ...DEFAULT_API_CONFIG,
-        ...(parsed.apiConfig || {}),
+        ...migratedApi,
       },
       weatherConfig: {
         ...DEFAULT_WEATHER_CONFIG,

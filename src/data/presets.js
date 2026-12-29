@@ -98,7 +98,7 @@ export const DEFAULT_BODY_TAGS = [
 
 export const DEFAULT_API_CONFIG = {
   baseUrl: 'https://api.deepseek.com',
-  model: 'deepseek-chat',
+  model: 'deepseek-flash',
   apiKey: '',
 };
 

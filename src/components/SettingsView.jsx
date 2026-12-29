@@ -837,7 +837,7 @@ export function SettingsView({
               type="text"
               value={state.apiConfig.model}
               onChange={(e) => onChangeApiConfig({ model: e.target.value })}
-              placeholder="deepseek-chat"
+              placeholder="deepseek-flash"
               className="surface-control metric-num w-full px-3 py-2 text-xs placeholder:text-ink-muted"
             />
           </div>
