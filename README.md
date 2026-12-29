@@ -77,7 +77,7 @@ cd android
 
 ## 致谢
 
-- 原作者：**yyb82**（邮箱：`sde123dtgf@gmail.com` · QQ：`2767929408` · 明日方舟 UID：`511253794`）
+- 作者：**yyb82**（邮箱：`sde123dtgf@gmail.com` · QQ：`2767929408` · 明日方舟 UID：`511253794`）
 - 维护与开发组织：**[MRMZSoft](https://github.com/MRMZSoft)**（在 Antigravity 协助下持续演进）
 - 感谢开源社区提供的 React、Vite、Tailwind CSS、Capacitor、Lucide 与 `lunar-javascript`。
 
