@@ -689,12 +689,14 @@ export function SettingsView({
 
           <div className="space-y-1.5">
             <label className="text-[0.6875rem] text-ink-secondary">晚间休息时间</label>
-            <input
-              type="time"
-              value={state.restTime}
-              onChange={(e) => onChangeRestTime(e.target.value)}
-              className="surface-control metric-num w-full px-3 py-2 text-sm"
-            />
+            <div className="flex min-w-0">
+              <input
+                type="time"
+                value={state.restTime}
+                onChange={(e) => onChangeRestTime(e.target.value)}
+                className="surface-control metric-num min-w-0 flex-1 px-3 py-2 text-sm"
+              />
+            </div>
           </div>
         </div>
       </SideDrawer>

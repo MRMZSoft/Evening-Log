@@ -365,23 +365,27 @@ export function ScheduleView({
                 </button>
               ))}
             </div>
-            <input
-              type="date"
-              required
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              className="surface-control metric-num w-full px-3 py-2 text-sm"
-            />
+            <div className="flex min-w-0">
+              <input
+                type="date"
+                required
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+                className="surface-control metric-num min-w-0 flex-1 px-3 py-2 text-sm"
+              />
+            </div>
           </div>
 
           <div className="space-y-1.5">
             <label className="text-[0.6875rem] text-ink-secondary">具体时间（选填，如 08:30）</label>
-            <input
-              type="time"
-              value={time}
-              onChange={(e) => setTime(e.target.value)}
-              className="surface-control metric-num w-full px-3 py-2 text-sm"
-            />
+            <div className="flex min-w-0">
+              <input
+                type="time"
+                value={time}
+                onChange={(e) => setTime(e.target.value)}
+                className="surface-control metric-num min-w-0 flex-1 px-3 py-2 text-sm"
+              />
+            </div>
             <p className="text-[0.625rem] text-ink-muted">
               若为明早 09:30 前的日程，晚间播报会自动提醒你早点休息。
             </p>
@@ -460,12 +464,14 @@ export function ScheduleView({
             </div>
 
             {annType === 'solar' ? (
-              <input
-                type="date"
-                value={annSolarDate}
-                onChange={(e) => setAnnSolarDate(e.target.value)}
-                className="surface-control metric-num w-full px-3 py-2 text-xs"
-              />
+              <div className="flex min-w-0">
+                <input
+                  type="date"
+                  value={annSolarDate}
+                  onChange={(e) => setAnnSolarDate(e.target.value)}
+                  className="surface-control metric-num min-w-0 flex-1 px-3 py-2 text-xs"
+                />
+              </div>
             ) : (
               <div className="grid grid-cols-2 gap-2">
                 <select

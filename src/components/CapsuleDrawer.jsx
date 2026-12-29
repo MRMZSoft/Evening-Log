@@ -343,13 +343,15 @@ export function CapsuleDrawer({
                 );
               })}
             </div>
-            <input
-              type="date"
-              min={tomorrowKey}
-              value={unlockDate}
-              onChange={(e) => setUnlockDate(e.target.value)}
-              className="surface-control metric-num w-full px-3 py-2 text-xs"
-            />
+            <div className="flex min-w-0">
+              <input
+                type="date"
+                min={tomorrowKey}
+                value={unlockDate}
+                onChange={(e) => setUnlockDate(e.target.value)}
+                className="surface-control metric-num min-w-0 flex-1 px-3 py-2 text-xs"
+              />
+            </div>
           </div>
 
           <button
