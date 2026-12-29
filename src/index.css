@@ -87,7 +87,7 @@ body {
   margin: 0;
   padding: 0;
   min-height: 100%;
-  background-color: var(--bg-outer);
+  background-color: var(--bg);
   color: var(--text-primary);
   font-family: 'Google Sans', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'PingFang SC',
     'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif;
@@ -99,23 +99,42 @@ body {
   min-height: 100dvh;
 }
 
-/* Mobile-first app shell */
+/* Full-bleed responsive app shell: zero pillarbox black bars at any width (phones, foldables, tablets, ultrawide) */
 .app-shell {
   position: relative;
   width: 100%;
-  max-width: 480px;
   min-height: 100dvh;
-  margin: 0 auto;
   background-color: var(--bg);
   transition: background-color 0.22s ease, color 0.22s ease;
   padding-top: env(safe-area-inset-top);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
 }
 
-/* Subtle desktop frame */
-@media (min-width: 520px) {
+@media (min-width: 768px) {
   .app-shell {
-    border-left: 1px solid var(--border-subtle);
-    border-right: 1px solid var(--border-subtle);
+    padding-top: 0;
+  }
+}
+
+/* Centered focused shell for Onboarding / Recovery */
+.app-focused-shell {
+  position: relative;
+  width: 100%;
+  min-height: 100dvh;
+  margin: 0 auto;
+  background-color: var(--bg);
+  padding-top: env(safe-area-inset-top);
+}
+
+@media (min-width: 768px) {
+  .app-focused-shell {
+    max-width: 560px;
+    min-height: auto;
+    border: 1px solid var(--border-subtle);
+    border-radius: 24px;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+    padding-top: 0;
   }
 }
 
@@ -296,6 +315,20 @@ input[type='range'].app-slider::-moz-range-thumb {
 
 .view-safe-pb {
   padding-bottom: calc(6.75rem + env(safe-area-inset-bottom));
+}
+
+@media (min-width: 768px) {
+  .view-safe-pb {
+    padding-bottom: 2.75rem;
+  }
+}
+
+/* Tighter bottom nav on very short landscape viewports (e.g. phone landscape <=460px tall) */
+@media (max-height: 460px) {
+  .bottom-safe-nav {
+    padding-top: 4px !important;
+    padding-bottom: max(6px, env(safe-area-inset-bottom));
+  }
 }
 
 /* Subtle TTS equalizer wave animation */

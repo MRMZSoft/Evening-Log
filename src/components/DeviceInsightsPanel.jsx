@@ -97,8 +97,8 @@ export function DeviceInsightsPanel({
   return (
     <div className="space-y-3">
       {!available && (
-        <div className="rounded-xl bg-card-elevated/60 px-3 py-2 text-[11px] leading-relaxed text-ink-muted">
-          当前为浏览器网页环境，以下原生统计仅在安装 Android APK 后激活；网页端已自动安全降级，可照常手动填写「每日一歌」。
+        <div className="rounded-xl bg-card-elevated/60 px-3 py-2 text-[11px] text-ink-muted">
+          仅在 Android APK 中可用，网页端已自动降级。
         </div>
       )}
 
@@ -119,8 +119,8 @@ export function DeviceInsightsPanel({
                 {usageGranted ? '已授权' : available ? '未授权' : '仅安卓端'}
               </span>
             </div>
-            <p className="text-[11px] leading-snug text-ink-muted">
-              统计今日亮屏时长、Top 5 应用及 22:00 后夜间刷屏时长（仅存本机）。
+            <p className="text-[11px] text-ink-muted">
+              统计今日亮屏与 22:00 后用屏时长
             </p>
           </div>
         </div>
@@ -156,8 +156,8 @@ export function DeviceInsightsPanel({
                 {mediaGranted ? '已授权' : available ? '未授权' : '仅安卓端'}
               </span>
             </div>
-            <p className="text-[11px] leading-snug text-ink-muted">
-              自动监听音乐 App 播放通知，识别今日最常听的「每日一歌」。
+            <p className="text-[11px] text-ink-muted">
+              监听音乐播放通知，识别今日一歌
             </p>
           </div>
         </div>

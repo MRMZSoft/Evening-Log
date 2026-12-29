@@ -65,6 +65,9 @@ const NAV_ITEMS = [
   { id: 'settings', label: '设置', prts: '终端设定', code: 'CFG', icon: Settings },
 ];
 
+const SIDEBAR_MAIN_NAV = NAV_ITEMS.filter((item) => item.id !== 'settings');
+const SETTINGS_NAV_ITEM = NAV_ITEMS.find((item) => item.id === 'settings');
+
 function buildInitialDraft(initialState, today) {
   const targetMax = initialState.theme === 'prts' ? 135 : 100;
   const existing = initialState.entries?.[today];
@@ -124,6 +127,7 @@ export default function App() {
   const activeTab = tabStack[tabStack.length - 1];
   const [cameFromHistory, setCameFromHistory] = useState(false);
   const lastBackAtRef = useRef(0);
+  const lastSidebarMainIndexRef = useRef(0);
   const exitToastTimerRef = useRef(null);
   const [exitToastVisible, setExitToastVisible] = useState(false);
 
@@ -874,9 +878,9 @@ export default function App() {
 
   if (corruptedState.active) {
     return (
-      <div className="app-shell flex min-h-[100dvh] flex-col items-center justify-center px-5 py-10">
+      <div className="flex min-h-[100dvh] w-full items-center justify-center px-5 py-10">
         {exitToastNode}
-        <div className="surface-card w-full space-y-4 p-5 text-xs">
+        <div className="surface-card w-full max-w-[460px] space-y-4 p-5 text-xs md:p-6">
           <div className="flex items-start gap-3">
             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-danger" />
             <div className="space-y-1">
@@ -961,80 +965,230 @@ export default function App() {
   }
 
   const isPrts = state.theme === 'prts';
+  const activeNavIndex = Math.max(
+    0,
+    NAV_ITEMS.findIndex((item) => item.id === activeTab)
+  );
+  const sidebarMainIndex = SIDEBAR_MAIN_NAV.findIndex((item) => item.id === activeTab);
+  if (sidebarMainIndex >= 0) {
+    lastSidebarMainIndexRef.current = sidebarMainIndex;
+  }
+  const trackedSidebarIndex =
+    sidebarMainIndex >= 0 ? sidebarMainIndex : lastSidebarMainIndexRef.current;
 
   return (
-    <div className="app-shell flex flex-col">
-      {storageWarning && (
-        <div className="flex flex-wrap items-center justify-between gap-2 bg-danger/15 px-4 py-2 text-[11px] text-danger">
-          <span>本地存储空间不足，当前改动可能未保存，建议立即导出备份。</span>
-          <div className="flex items-center gap-3 shrink-0">
-            <button
-              type="button"
-              onClick={() => exportRawLocalStorageBackup()}
-              className="font-medium underline"
-            >
-              导出备份
-            </button>
-            <button
-              type="button"
-              onClick={() => setStorageWarning(false)}
-              className="underline opacity-80"
-            >
-              知道了
-            </button>
-          </div>
-        </div>
-      )}
-      {draftRestored && activeTab === 'record' && (
-        <div className="flex flex-wrap items-center justify-between gap-2 bg-accent-soft px-4 py-2 text-[11px] text-accent">
-          <span>已自动恢复上次未保存的草稿。</span>
-          <div className="flex items-center gap-3 shrink-0">
-            <button
-              type="button"
-              onClick={handleDiscardDraft}
-              className="underline opacity-85 hover:opacity-100"
-            >
-              丢弃草稿
-            </button>
-            <button
-              type="button"
-              onClick={() => setDraftRestored(false)}
-              className="font-medium underline"
-            >
-              知道了
-            </button>
-          </div>
-        </div>
-      )}
-      {/* Sticky Minimal Top Header */}
-      <header className="sticky top-0 z-20 bg-bg/85 backdrop-blur-md">
-        <div className="flex items-center justify-between px-5 py-3.5">
-          <div className="flex items-center gap-2">
+    <div className="app-shell flex flex-col md:flex-row">
+      {/* Landscape / Tablet / Desktop Left Sidebar (>=768px) */}
+      <aside
+        className={`hidden md:sticky md:top-0 md:flex md:h-[100dvh] md:w-[76px] md:shrink-0 md:flex-col md:justify-between md:px-2.5 md:py-5 lg:w-[224px] lg:px-4 ${
+          isPrts ? 'md:border-r md:border-line' : 'md:border-r md:border-white/[0.05]'
+        } bg-bg/95`}
+      >
+        <div className="space-y-5">
+          <div className="flex items-center justify-center lg:justify-start lg:px-2">
             {isPrts ? (
-              <>
+              <div className="flex items-center gap-2.5">
                 <RhodesMark size={28} />
-                <div className="leading-tight">
+                <div className="hidden leading-tight lg:block">
                   <div className="meta-label text-xs font-bold tracking-widest text-ink">
-                    RHODES ISLAND<span className="mx-1 text-accent">//</span>PRTS
+                    RHODES<span className="mx-1 text-accent">//</span>PRTS
                   </div>
                   <div className="flex items-center gap-1.5 text-[10px] text-ink-muted">
                     <span className="prts-online" />
-                    罗德岛终端 · 已连接
+                    终端已连接
                   </div>
                 </div>
-              </>
+              </div>
             ) : (
-              <span className="text-sm font-medium tracking-wide text-ink">晚间简报</span>
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-accent-soft text-accent">
+                  <Radio className="h-4 w-4" />
+                </div>
+                <div className="hidden leading-tight lg:block">
+                  <div className="text-sm font-semibold tracking-wide text-ink">晚间简报</div>
+                  <div className="text-[10px] text-ink-muted">Evening Log</div>
+                </div>
+              </div>
             )}
           </div>
 
-          <ThemeToggle theme={state.theme} onToggle={handleToggleTheme} compact />
+          <nav className="relative flex flex-col gap-1" aria-label="主导航">
+            {isPrts && (
+              <span
+                aria-hidden="true"
+                style={{
+                  transform: `translateY(${trackedSidebarIndex * 44}px)`,
+                }}
+                className="pointer-events-none absolute left-1.5 top-0 z-10 flex h-10 items-center transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+              >
+                <span
+                  className={`h-4 w-[3px] rounded-full bg-accent/90 shadow-[0_0_8px_rgba(34,187,255,0.55)] transition-all duration-200 ${
+                    sidebarMainIndex >= 0
+                      ? 'scale-y-100 opacity-100'
+                      : 'scale-y-50 opacity-0'
+                  }`}
+                />
+              </span>
+            )}
+            {SIDEBAR_MAIN_NAV.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => navigateTab(item.id)}
+                  title={isPrts ? item.prts : item.label}
+                  className={`relative flex h-10 items-center justify-center gap-3 rounded-xl px-2.5 text-xs transition-all duration-200 lg:justify-start lg:pl-4 lg:pr-3 ${
+                    active
+                      ? isPrts
+                        ? 'bg-accent-soft font-medium text-accent ring-1 ring-inset ring-accent/25'
+                        : 'bg-accent-soft font-medium text-accent'
+                      : 'text-ink-muted hover:bg-card hover:text-ink'
+                  }`}
+                >
+                  <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={active ? 2.2 : 1.75} />
+                  <span className="hidden lg:inline">
+                    {isPrts ? item.prts : item.label}
+                  </span>
+                  {isPrts && (
+                    <span className="meta-label ml-auto hidden text-[9px] opacity-60 lg:inline">
+                      {item.code}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
         </div>
-        {isPrts && <div className="prts-stripe w-full" />}
-      </header>
 
-      {/* Main Content */}
-      <main className="flex-1">
+        {/* Bottom utility cluster: Settings + Theme Switcher */}
+        <div className="flex flex-col items-center gap-2.5 border-t border-line-subtle pt-3 lg:items-stretch">
+          {SETTINGS_NAV_ITEM && (() => {
+            const Icon = SETTINGS_NAV_ITEM.icon;
+            const active = activeTab === SETTINGS_NAV_ITEM.id;
+            return (
+              <button
+                type="button"
+                onClick={() => navigateTab(SETTINGS_NAV_ITEM.id)}
+                title={isPrts ? SETTINGS_NAV_ITEM.prts : SETTINGS_NAV_ITEM.label}
+                className={`relative flex h-10 w-full items-center justify-center gap-3 rounded-xl px-2.5 text-xs transition-all duration-200 lg:justify-start lg:pl-4 lg:pr-3 ${
+                  active
+                    ? isPrts
+                      ? 'bg-accent-soft font-medium text-accent ring-1 ring-inset ring-accent/25'
+                      : 'bg-accent-soft font-medium text-accent'
+                    : 'text-ink-muted hover:bg-card hover:text-ink'
+                }`}
+              >
+                {isPrts && (
+                  <span
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute left-1.5 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-full bg-accent/90 shadow-[0_0_8px_rgba(34,187,255,0.55)] transition-all duration-200 ${
+                      active ? 'scale-y-100 opacity-100' : 'scale-y-50 opacity-0'
+                    }`}
+                  />
+                )}
+                <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={active ? 2.2 : 1.75} />
+                <span className="hidden lg:inline">
+                  {isPrts ? SETTINGS_NAV_ITEM.prts : SETTINGS_NAV_ITEM.label}
+                </span>
+                {isPrts && (
+                  <span className="meta-label ml-auto hidden text-[9px] opacity-60 lg:inline">
+                    {SETTINGS_NAV_ITEM.code}
+                  </span>
+                )}
+              </button>
+            );
+          })()}
+
+          <ThemeToggle
+            theme={state.theme}
+            onToggle={handleToggleTheme}
+            onSelectTheme={handleSetTheme}
+            sidebarMode
+          />
+        </div>
+      </aside>
+
+      {/* Main Column */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {isPrts && <div className="prts-stripe hidden w-full md:block" />}
+        {storageWarning && (
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-danger/15 px-4 py-2 text-[11px] text-danger">
+            <span>本地存储空间不足，当前改动可能未保存，建议立即导出备份。</span>
+            <div className="flex items-center gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={() => exportRawLocalStorageBackup()}
+                className="font-medium underline"
+              >
+                导出备份
+              </button>
+              <button
+                type="button"
+                onClick={() => setStorageWarning(false)}
+                className="underline opacity-80"
+              >
+                知道了
+              </button>
+            </div>
+          </div>
+        )}
+        {draftRestored && activeTab === 'record' && (
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-accent-soft px-4 py-2 text-[11px] text-accent">
+            <span>已自动恢复上次未保存的草稿。</span>
+            <div className="flex items-center gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={handleDiscardDraft}
+                className="underline opacity-85 hover:opacity-100"
+              >
+                丢弃草稿
+              </button>
+              <button
+                type="button"
+                onClick={() => setDraftRestored(false)}
+                className="font-medium underline"
+              >
+                知道了
+              </button>
+            </div>
+          </div>
+        )}
+        {/* Sticky Minimal Top Header (Mobile & Foldable <768px; >=768px uses left sidebar) */}
+        <header className="sticky top-0 z-20 w-full bg-bg/85 backdrop-blur-md md:hidden">
+          <div className="mx-auto flex w-full max-w-[680px] items-center justify-between px-5 py-3.5">
+            <div className="flex items-center gap-2">
+              {isPrts ? (
+                <>
+                  <RhodesMark size={28} />
+                  <div className="leading-tight">
+                    <div className="meta-label text-xs font-bold tracking-widest text-ink">
+                      RHODES ISLAND<span className="mx-1 text-accent">//</span>PRTS
+                    </div>
+                    <div className="flex items-center gap-1.5 text-[10px] text-ink-muted">
+                      <span className="prts-online" />
+                      罗德岛终端 · 已连接
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <span className="text-sm font-medium tracking-wide text-ink">晚间简报</span>
+              )}
+            </div>
+
+            <ThemeToggle
+              theme={state.theme}
+              onToggle={handleToggleTheme}
+              onSelectTheme={handleSetTheme}
+              compact
+            />
+          </div>
+          {isPrts && <div className="prts-stripe w-full" />}
+        </header>
+
+        {/* Main Content */}
+        <main className="mx-auto w-full max-w-[680px] flex-1 md:max-w-[1040px] md:px-3 md:pt-3 lg:px-8 lg:pt-5">
         {activeTab === 'record' && (
           <RecordView
             theme={state.theme}
@@ -1213,7 +1367,8 @@ export default function App() {
             onResetAll={handleResetAll}
           />
         )}
-      </main>
+        </main>
+      </div>
 
       <CapsuleDrawer
         open={capsuleDrawerOpen}
@@ -1232,13 +1387,24 @@ export default function App() {
         }
       />
 
-      {/* Fixed Bottom Navigation (Mobile-first) */}
+      {/* Full-bleed Fixed Bottom Navigation (<768px only; >=768px uses left sidebar) */}
       <nav
-        className={`bottom-safe-nav fixed bottom-0 left-1/2 z-30 w-full max-w-[480px] -translate-x-1/2 bg-bg/92 px-3 pt-2 backdrop-blur-md ${
+        className={`bottom-safe-nav fixed inset-x-0 bottom-0 z-30 w-full bg-bg/92 px-3 pt-2 backdrop-blur-md md:hidden ${
           isPrts ? 'border-t border-line' : 'border-t border-white/[0.04]'
         }`}
       >
-        <div className="grid grid-cols-5 gap-0.5">
+        <div className="relative mx-auto grid w-full max-w-[560px] grid-cols-5">
+          {isPrts && (
+            <span
+              aria-hidden="true"
+              style={{
+                transform: `translateX(${activeNavIndex * 100}%)`,
+              }}
+              className="pointer-events-none absolute left-0 top-0 flex w-1/5 justify-center transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+            >
+              <span className="h-[2.5px] w-7 rounded-full bg-accent/90 shadow-[0_0_8px_rgba(34,187,255,0.6)]" />
+            </span>
+          )}
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -1247,13 +1413,10 @@ export default function App() {
                 key={item.id}
                 type="button"
                 onClick={() => navigateTab(item.id)}
-                className={`relative flex flex-col items-center justify-center gap-1 py-2 text-[11px] transition-colors ${
+                className={`relative flex flex-col items-center justify-center gap-1 py-2 text-[11px] transition-colors duration-200 ${
                   active ? 'text-accent' : 'text-ink-muted hover:text-ink-secondary'
                 }`}
               >
-                {active && isPrts && (
-                  <span className="absolute top-0 h-[2px] w-8 bg-accent" />
-                )}
                 <Icon className="h-[18px] w-[18px]" strokeWidth={active ? 2.2 : 1.75} />
                 <span className={isPrts ? 'meta-label text-[10px]' : 'font-medium'}>
                   {isPrts ? item.prts : item.label}

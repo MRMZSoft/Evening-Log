@@ -13,15 +13,13 @@ export function HistoryView({ theme, entries, onSelectEntry, onDeleteEntry }) {
   );
 
   return (
-    <div className="animate-soft-in view-safe-pb space-y-5 px-5 pt-2">
-      <section className="flex items-end justify-between gap-3 pt-1">
-        <div className="space-y-1">
-          <div className="meta-label text-xs text-ink-muted">
-            {isPrts ? 'ARCHIVE // 档案库' : '过往记录'}
-          </div>
+    <div className="animate-soft-in view-safe-pb space-y-4 px-5 pt-2">
+      <section className="flex items-center justify-between gap-3 pt-1">
+        <div className="flex items-baseline gap-2">
           <h1 className="text-[22px] font-semibold tracking-tight text-ink">
-            共 <span className="metric-num text-accent">{sorted.length}</span> 篇晚间记录
+            {isPrts ? '档案库' : '历史'}
           </h1>
+          <span className="metric-num text-xs text-ink-muted">{sorted.length} 篇</span>
         </div>
 
         {/* Record Wall / List toggle */}
@@ -56,17 +54,12 @@ export function HistoryView({ theme, entries, onSelectEntry, onDeleteEntry }) {
       {mode === 'wall' ? (
         <RecordWall theme={theme} entries={entries} onSelectEntry={onSelectEntry} />
       ) : sorted.length === 0 ? (
-        <div className="surface-card flex flex-col items-center justify-center gap-3 px-6 py-12 text-center">
-          <BookOpen className="h-8 w-8 text-ink-muted" />
-          <div className="space-y-1">
-            <div className="text-sm font-medium text-ink">还没有保存过记录</div>
-            <p className="text-xs text-ink-muted">
-              回到「记录」页写下今晚的状态和一句话，保存后会出现在这里。
-            </p>
-          </div>
+        <div className="surface-card flex flex-col items-center justify-center gap-2.5 px-6 py-10 text-center">
+          <BookOpen className="h-7 w-7 text-ink-muted" />
+          <div className="text-sm font-medium text-ink">暂无记录</div>
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 md:items-start">
           {sorted.map((item) => {
             const max = item.statusMax || 100;
             return (

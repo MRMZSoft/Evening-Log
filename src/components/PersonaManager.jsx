@@ -323,12 +323,12 @@ export function PersonaManager({
             setFeedback(null);
             setImportMode(importMode === 'json' ? null : 'json');
           }}
-          className={`theme-btn-ghost flex items-center justify-center gap-1.5 py-2.5 text-xs ${
+          className={`theme-btn-ghost flex items-center justify-center gap-1.5 px-2 py-2.5 text-xs ${
             importMode === 'json' ? 'border-accent text-accent' : ''
           }`}
         >
-          <FileJson className="h-3.5 w-3.5" />
-          导入 JSON 文件
+          <FileJson className="h-3.5 w-3.5 shrink-0" />
+          <span>导入 JSON</span>
         </button>
         <button
           type="button"
@@ -336,12 +336,12 @@ export function PersonaManager({
             setFeedback(null);
             setImportMode(importMode === 'text' ? null : 'text');
           }}
-          className={`theme-btn-ghost flex items-center justify-center gap-1.5 py-2.5 text-xs ${
+          className={`theme-btn-ghost flex items-center justify-center gap-1.5 px-2 py-2.5 text-xs ${
             importMode === 'text' ? 'border-accent text-accent' : ''
           }`}
         >
-          <FileText className="h-3.5 w-3.5" />
-          粘贴台词新建
+          <FileText className="h-3.5 w-3.5 shrink-0" />
+          <span>粘贴新建</span>
         </button>
       </div>
 

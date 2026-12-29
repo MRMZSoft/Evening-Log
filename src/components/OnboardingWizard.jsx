@@ -78,7 +78,8 @@ export function OnboardingWizard({
   };
 
   return (
-    <div className="app-shell flex min-h-[100dvh] flex-col px-5 pb-8 pt-6">
+    <div className="flex min-h-[100dvh] w-full items-stretch justify-center md:items-center md:p-6">
+      <div className="app-focused-shell flex flex-col px-5 pb-8 pt-6 md:px-7 md:py-7">
       {/* Top progress header */}
       <div className="mb-6">
         <div className="mb-4 flex items-center justify-between">
@@ -458,7 +459,7 @@ export function OnboardingWizard({
           onClick={handleNext}
           className="theme-btn-primary flex h-12 flex-1 items-center justify-center gap-2 text-sm"
         >
-          <span>{step === STEPS.length - 1 ? '进入晚间记录' : '下一步'}</span>
+          <span>{step === STEPS.length - 1 ? '进入晚间简报' : '下一步'}</span>
           {step < STEPS.length - 1 && <ArrowRight className="h-4 w-4" />}
         </button>
 
@@ -471,6 +472,7 @@ export function OnboardingWizard({
             跳过
           </button>
         )}
+      </div>
       </div>
     </div>
   );

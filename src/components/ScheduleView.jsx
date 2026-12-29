@@ -244,14 +244,12 @@ export function ScheduleView({
   return (
     <div className="animate-soft-in view-safe-pb space-y-5 px-5 pt-2">
       {/* Header */}
-      <section className="flex items-end justify-between gap-3 pt-1">
-        <div className="space-y-1">
-          <div className="meta-label text-xs text-ink-muted">
-            {isPrts ? 'OPS SCHEDULE // 行动排期' : '日程与预告'}
-          </div>
+      <section className="flex items-center justify-between gap-3 pt-1">
+        <div className="flex items-baseline gap-2">
           <h1 className="text-[22px] font-semibold tracking-tight text-ink">
-            {isPrts ? '行动排期' : '日程安排'}
+            {isPrts ? '行动排期' : '日程'}
           </h1>
+          {isPrts && <span className="meta-label text-[10px] text-ink-muted">OPS</span>}
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
@@ -276,41 +274,31 @@ export function ScheduleView({
 
       {/* Upcoming 3-day Festivals / Solar Terms / Anniversaries strip */}
       {upcomingEvents.length > 0 && (
-        <section className="surface-card space-y-2 p-3.5">
-          <div className="meta-label text-[10px] text-ink-muted">
-            {isPrts ? 'UPCOMING SIGNALS // 近3日节气与节点' : '近期节日、节气与纪念日'}
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {upcomingEvents.map((ev) => (
-              <span
-                key={ev.id}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] ${
-                  ev.kind === 'anniversary'
-                    ? 'bg-accent-soft text-accent'
-                    : 'bg-card-elevated text-ink-secondary'
-                }`}
-              >
-                <span className="meta-label text-[10px] text-accent">
-                  {formatOffsetLabel(ev.offsetDays, theme)}
-                </span>
-                <span className="text-ink">{ev.name}</span>
+        <section className="flex flex-wrap items-center gap-1.5">
+          {upcomingEvents.map((ev) => (
+            <span
+              key={ev.id}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] ${
+                ev.kind === 'anniversary'
+                  ? 'bg-accent-soft text-accent'
+                  : 'bg-card text-ink-secondary'
+              }`}
+            >
+              <span className="meta-label text-[10px] text-accent">
+                {formatOffsetLabel(ev.offsetDays, theme)}
               </span>
-            ))}
-          </div>
+              <span className="text-ink">{ev.name}</span>
+            </span>
+          ))}
         </section>
       )}
 
       {/* Active Schedule Lists */}
       {!hasActive && grouped.doneOrPast.length === 0 ? (
-        <div className="surface-card flex flex-col items-center justify-center gap-3 px-6 py-12 text-center">
-          <Clock className="h-8 w-8 text-ink-muted" />
-          <div className="space-y-1">
-            <div className="text-sm font-medium text-ink">
-              {isPrts ? '暂无排期中的行动' : '还没有安排日程'}
-            </div>
-            <p className="text-xs leading-relaxed text-ink-muted">
-              添加明日待办或未来 2–3 天的重要事项，晚间播报会自动帮你自然提醒。
-            </p>
+        <div className="surface-card flex flex-col items-center justify-center gap-3 px-6 py-10 text-center">
+          <Clock className="h-7 w-7 text-ink-muted" />
+          <div className="text-sm font-medium text-ink">
+            {isPrts ? '暂无排期' : '还没有日程'}
           </div>
           <button
             type="button"
@@ -318,15 +306,19 @@ export function ScheduleView({
             className="theme-btn-primary mt-1 inline-flex items-center gap-1.5 px-4 py-2 text-xs"
           >
             <Plus className="h-3.5 w-3.5" />
-            添加第一条日程
+            添加日程
           </button>
         </div>
       ) : (
-        <div className="space-y-5">
-          {renderSection('今天', 'TODAY // 今日', grouped.today, false)}
-          {renderSection('明天', 'TOMORROW // 明日', grouped.tomorrow, false)}
-          {renderSection('未来', 'UPCOMING // 未来排期', grouped.future, true)}
-          {renderSection('已完成 / 过往', 'COMPLETED // 已归档', grouped.doneOrPast.slice(0, 12), true)}
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:items-start md:gap-5">
+          <div className="space-y-4">
+            {renderSection('今天', '今天', grouped.today, false)}
+            {renderSection('明天', '明天', grouped.tomorrow, false)}
+          </div>
+          <div className="space-y-4">
+            {renderSection('未来', '未来', grouped.future, true)}
+            {renderSection('已完成 / 过往', '已归档', grouped.doneOrPast.slice(0, 12), true)}
+          </div>
         </div>
       )}
 

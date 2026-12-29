@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Bell,
   BatteryCharging,
+  Bell,
   BookOpen,
   CalendarHeart,
   CheckCircle2,
+  ChevronRight,
   CloudRain,
   Database,
   Download,
@@ -17,9 +18,9 @@ import {
   Loader2,
   Moon,
   Music,
+  Palette,
   Pause,
   Play,
-  Plus,
   Quote,
   RefreshCw,
   RotateCcw,
@@ -29,6 +30,7 @@ import {
   Terminal,
   Trash2,
   Upload,
+  UserRound,
   Volume2,
   XCircle,
 } from 'lucide-react';
@@ -71,6 +73,33 @@ import {
 } from '../services/morningNotification';
 import rhodesBgmUrl from '../assets/audio/rhodes-easter-egg.mp3';
 
+function SettingsRow({ icon: Icon, label, value, valueClass = 'text-ink-muted', onClick }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex w-full items-center justify-between gap-3 py-3.5 text-left transition-opacity active:opacity-75"
+    >
+      <span className="flex min-w-0 items-center gap-2.5">
+        <Icon className="h-4 w-4 shrink-0 text-accent" />
+        <span className="truncate text-[13px] font-medium text-ink">{label}</span>
+      </span>
+      <span className="flex shrink-0 items-center gap-1.5">
+        {value ? (
+          <span className={`max-w-[140px] truncate text-xs ${valueClass}`}>{value}</span>
+        ) : null}
+        <ChevronRight className="h-4 w-4 text-ink-muted/70" />
+      </span>
+    </button>
+  );
+}
+
+const QUOTE_MODE_LABELS = {
+  auto: '跟随主题',
+  online: '联网一言',
+  local: '仅本地库',
+};
+
 export function SettingsView({
   state,
   personas,
@@ -100,6 +129,12 @@ export function SettingsView({
   onResetAll,
 }) {
   const isPrts = state.theme === 'prts';
+
+  // Active sub-page drawer: null | 'appearance' | 'personas' | 'quote' | 'api' | 'voice' | 'weather' | 'device' | 'data'
+  const [activePanel, setActivePanel] = useState(null);
+  const [manualOpen, setManualOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
+
   const [showKey, setShowKey] = useState(false);
   const [showTtsKey, setShowTtsKey] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -122,7 +157,7 @@ export function SettingsView({
         onChangeFlipToMute?.(false);
         return;
       }
-      setOrientationMsg('已获得 iOS 方向感应权限，扣放手机 1 秒将自动静音。');
+      setOrientationMsg('已获得方向感应权限，扣放手机 1 秒自动静音。');
     }
 
     onChangeFlipToMute?.(next);
@@ -130,15 +165,15 @@ export function SettingsView({
 
   // Data Management (Markdown export + JSON backup/restore)
   const [includeKeysInBackup, setIncludeKeysInBackup] = useState(false);
-  const [dataFeedback, setDataFeedback] = useState(null); // { type: 'ok' | 'err', msg: string }
-  const [restorePreview, setRestorePreview] = useState(null); // { normalized, stats, exportedAt }
+  const [dataFeedback, setDataFeedback] = useState(null);
+  const [restorePreview, setRestorePreview] = useState(null);
   const backupFileInputRef = useRef(null);
 
   const handleExportMarkdown = () => {
     const count = exportEntriesToMarkdown(state.entries, state.userName);
     setDataFeedback({
       type: 'ok',
-      msg: count > 0 ? `已导出 ${count} 篇日记为 Markdown (.md)。` : '当前暂无日记，已生成空模板文件。',
+      msg: count > 0 ? `已导出 ${count} 篇日记 (.md)` : '暂无日记，已生成空模板',
     });
   };
 
@@ -146,9 +181,7 @@ export function SettingsView({
     exportFullBackupJson(state, { includeApiKeys: includeKeysInBackup });
     setDataFeedback({
       type: 'ok',
-      msg: includeKeysInBackup
-        ? '已导出完整 JSON 备份（包含 API Key，请妥善保管）。'
-        : '已导出完整 JSON 备份（已自动脱敏 API Key）。',
+      msg: includeKeysInBackup ? '已导出完整备份（含 API Key）' : '已导出完整备份（已脱敏 Key）',
     });
   };
 
@@ -164,7 +197,7 @@ export function SettingsView({
     } catch (err) {
       setDataFeedback({
         type: 'err',
-        msg: `备份解析失败：${err?.message || '请确认选择了有效的 JSON 备份文件。'}`,
+        msg: `解析失败：${err?.message || '请确认选择了有效的 JSON 备份文件'}`,
       });
     }
   };
@@ -176,12 +209,11 @@ export function SettingsView({
     setRestorePreview(null);
     setDataFeedback({
       type: 'ok',
-      msg: `已恢复 ${entries} 篇日记、${schedules} 条日程、${anniversaries} 个纪念日、${customPersonas} 套自定义风格。`,
+      msg: `已恢复 ${entries} 篇日记、${schedules} 条日程、${anniversaries} 个纪念日、${customPersonas} 套风格`,
     });
   };
 
-  // Daily Quote custom drawer
-  const [quoteDrawerOpen, setQuoteDrawerOpen] = useState(false);
+  // Daily Quote custom input
   const [newQuoteText, setNewQuoteText] = useState('');
   const [newQuoteFrom, setNewQuoteFrom] = useState('');
 
@@ -208,7 +240,7 @@ export function SettingsView({
   };
 
   // Morning weather push notification state
-  const [pushFeedback, setPushFeedback] = useState(null); // { type: 'ok' | 'err', msg: string }
+  const [pushFeedback, setPushFeedback] = useState(null);
   const [pushTesting, setPushTesting] = useState(false);
   const isNativeApp = isNativeNotificationSupported();
 
@@ -237,7 +269,7 @@ export function SettingsView({
     if (!nextEnabled) {
       onChangeMorningPushConfig?.({ enabled: false });
       await cancelMorningNotification();
-      setPushFeedback({ type: 'ok', msg: '已关闭次日早安天气推送。' });
+      setPushFeedback({ type: 'ok', msg: '已关闭早安推送' });
       return;
     }
 
@@ -246,7 +278,7 @@ export function SettingsView({
       onChangeMorningPushConfig?.({ enabled: false });
       setPushFeedback({
         type: 'err',
-        msg: '未获得安卓系统通知权限，请在系统设置中开启通知后重试。',
+        msg: '未获得系统通知权限，请在设置中开启后重试',
       });
       return;
     }
@@ -257,8 +289,8 @@ export function SettingsView({
       setPushFeedback({
         type: 'ok',
         msg: isNativeApp
-          ? `已预约明日 ${state.morningPushConfig?.time || '07:30'} 本地通知。`
-          : `已开启（当前为网页预览，打包安装 Android APK 后将在次日 ${state.morningPushConfig?.time || '07:30'} 准时弹出）。`,
+          ? `已预约明日 ${state.morningPushConfig?.time || '07:30'} 提醒`
+          : `已开启（安装 APK 后将于 ${state.morningPushConfig?.time || '07:30'} 推送）`,
       });
     } else if (res?.error) {
       setPushFeedback({ type: 'err', msg: res.error });
@@ -270,10 +302,7 @@ export function SettingsView({
     if (state.morningPushConfig?.enabled) {
       const res = await onScheduleMorningPush?.({ enabled: true, time });
       if (res?.ok) {
-        setPushFeedback({
-          type: 'ok',
-          msg: `推送时间已更新为次日 ${time}。`,
-        });
+        setPushFeedback({ type: 'ok', msg: `已更新为 ${time}` });
       }
     }
   };
@@ -290,29 +319,18 @@ export function SettingsView({
     });
     setPushTesting(false);
     if (!res.ok) {
-      setPushFeedback({ type: 'err', msg: res.error || '发送测试通知失败。' });
+      setPushFeedback({ type: 'err', msg: res.error || '测试发送失败' });
       return;
     }
-    if (res.platform === 'native') {
-      setPushFeedback({
-        type: 'ok',
-        msg: '已预约测试通知，5 秒后弹出（可锁屏或切到桌面测试）。',
-      });
-    } else if (res.platform === 'web') {
-      setPushFeedback({
-        type: 'ok',
-        msg: '已预约浏览器测试通知，5 秒后弹出。',
-      });
+    if (res.platform === 'native' || res.platform === 'web') {
+      setPushFeedback({ type: 'ok', msg: '测试通知将在 5 秒后弹出' });
     } else {
-      setPushFeedback({
-        type: 'ok',
-        msg: `网页环境未授系统通知权限；安装 Android APK 后将弹出：「${res.body}」`,
-      });
+      setPushFeedback({ type: 'ok', msg: `预览：「${res.body}」` });
     }
   };
 
-  // Charging-triggered evening invite (native BroadcastReceiver inside MediaTrackListenerService)
-  const [chargeMsg, setChargeMsg] = useState(null); // { type, msg }
+  // Charging-triggered evening invite
+  const [chargeMsg, setChargeMsg] = useState(null);
   const [chargeMediaGranted, setChargeMediaGranted] = useState(null);
   const nativeAvailable = isDeviceInsightsAvailable();
   const chargeEnabled = Boolean(state.chargeInviteConfig?.enabled);
@@ -339,7 +357,7 @@ export function SettingsView({
     if (next && nativeAvailable) {
       const perm = await requestMorningNotificationPermission();
       if (!perm.granted) {
-        setChargeMsg({ type: 'err', msg: '未获得系统通知权限，请在系统设置中开启通知后重试。' });
+        setChargeMsg({ type: 'err', msg: '未获得系统通知权限' });
         return;
       }
       const media = await checkMediaPermission();
@@ -347,7 +365,7 @@ export function SettingsView({
       if (!media?.granted) {
         setChargeMsg({
           type: 'warn',
-          msg: '还需开启「通知使用权」：充电监听运行在听歌记录服务中，未授权时插电不会触发邀请。',
+          msg: '需同时开启「通知使用权」，否则插电不会触发',
         });
       }
     }
@@ -355,8 +373,6 @@ export function SettingsView({
   };
 
   // About Easter egg drawer & preview audio
-  const [manualOpen, setManualOpen] = useState(false);
-  const [aboutOpen, setAboutOpen] = useState(false);
   const [aboutPlaying, setAboutPlaying] = useState(false);
   const [unlockToast, setUnlockToast] = useState(false);
   const aboutAudioRef = useRef(null);
@@ -389,7 +405,6 @@ export function SettingsView({
       return;
     }
 
-    // Pause ambient if running so tracks don't clash
     onPauseAmbientForAbout?.();
     aboutAudioRef.current.play().catch(() => {});
     setAboutPlaying(true);
@@ -400,7 +415,6 @@ export function SettingsView({
     setUnlockToast(true);
   };
 
-  // Stop About music if SettingsView unmounts (tab switch)
   useEffect(() => {
     return () => {
       if (aboutAudioRef.current) {
@@ -423,7 +437,7 @@ export function SettingsView({
 
   useEffect(() => {
     getAudioCacheStats().then(setCacheStats);
-  }, [state.broadcasts.length]);
+  }, [state.broadcasts.length, activePanel]);
 
   const handleTest = async () => {
     setTesting(true);
@@ -465,16 +479,14 @@ export function SettingsView({
     onPauseAmbientForAbout?.();
     try {
       const { blob } = await synthesizeCloudTts({
-        text: isPrts
-          ? '博士，晚间语音链路测试正常。'
-          : '晚上好，这是云端语音测试。',
+        text: isPrts ? '博士，晚间语音链路测试正常。' : '晚上好，这是云端语音测试。',
         ttsConfig: state.ttsConfig,
         rate: state.ttsRate,
       });
       speechPreview.playAudioBlob(blob, state.ttsRate, { fadeInMs: 400 });
-      setTtsResult({ ok: true, msg: '试听播放中，云端 TTS 连接正常。' });
+      setTtsResult({ ok: true, msg: '试听播放中，连接正常' });
     } catch (err) {
-      setTtsResult({ ok: false, msg: err?.message || '试听失败，请检查配置。' });
+      setTtsResult({ ok: false, msg: err?.message || '试听失败，请检查配置' });
     } finally {
       setTtsTesting(false);
     }
@@ -488,51 +500,181 @@ export function SettingsView({
   const activeTtsPreset =
     TTS_PROVIDER_PRESETS[state.ttsConfig?.provider || 'openai-compat'];
 
+  const entryCount = Object.keys(state.entries || {}).length;
+  const hasApiKey = Boolean(state.apiConfig.apiKey?.trim());
+  const weatherSummary = state.weatherConfig?.cached
+    ? `${state.weatherConfig.cached.cityName} ${state.weatherConfig.cached.currentTemp}℃`
+    : state.weatherConfig?.city?.trim() || '未配置';
+  const voiceSummary =
+    state.ttsConfig?.engine === 'cloud'
+      ? '云端 TTS'
+      : `浏览器 · ${state.ttsRate.toFixed(2)}x`;
+  const deviceSummary = !nativeAvailable
+    ? '仅安卓端'
+    : chargeEnabled
+      ? '充电提醒已开'
+      : '去授权';
+
   return (
-    <div className="animate-soft-in view-safe-pb space-y-5 px-5 pt-2">
-      <section className="space-y-1 pt-1">
-        <div className="meta-label text-xs text-ink-muted">
-          {isPrts ? 'SYSTEM CONFIG // 终端设定' : '设置'}
-        </div>
+    <div className="animate-soft-in view-safe-pb space-y-4 px-5 pt-2">
+      {/* Compact Header */}
+      <section className="flex items-baseline gap-2 pt-1">
         <h1 className="text-[22px] font-semibold tracking-tight text-ink">
-          偏好与播报风格
+          {isPrts ? '终端设定' : '设置'}
         </h1>
+        {isPrts && <span className="meta-label text-[10px] text-ink-muted">CFG</span>}
       </section>
 
-      {/* Theme & Profile */}
-      <section className="surface-card space-y-4 p-4">
-        <h2 className="meta-label text-xs text-ink-secondary">
-          {isPrts ? 'APPEARANCE & IDENTITY' : '外观与称呼'}
-        </h2>
+      {/* Responsive 2-column settings grid on landscape/tablet/desktop */}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:items-start md:gap-5">
+        <div className="space-y-4">
+          {/* Group 1: Preferences & Style */}
+          <section className="space-y-1.5">
+            <div className="px-1 text-[11px] text-ink-muted">偏好与风格</div>
+            <div className="surface-card divide-y divide-line-subtle px-4">
+              <SettingsRow
+                icon={Palette}
+                label="外观与称呼"
+                value={`${isPrts ? 'PRTS' : '极简暗夜'} · ${state.restTime}`}
+                onClick={() => setActivePanel('appearance')}
+              />
+              <SettingsRow
+                icon={UserRound}
+                label="播报语言风格"
+                value={activePersona.shortName || activePersona.name}
+                valueClass="text-accent"
+                onClick={() => setActivePanel('personas')}
+              />
+              <SettingsRow
+                icon={Quote}
+                label="每日一言"
+                value={QUOTE_MODE_LABELS[state.quoteConfig?.mode || 'auto']}
+                onClick={() => setActivePanel('quote')}
+              />
+            </div>
+          </section>
 
-        <div className="grid grid-cols-2 gap-2.5">
-          <button
-            type="button"
-            onClick={() => onChangeTheme('minimal')}
-            className={`flex items-center justify-center gap-2 py-2.5 text-xs font-medium transition-all ${
-              !isPrts
-                ? 'rounded-xl bg-[#E2E4E9] text-[#101113]'
-                : 'rounded-xl border border-line bg-bg text-ink-secondary hover:text-ink'
-            }`}
-          >
-            <Moon className="h-3.5 w-3.5" />
-            极简暗夜风
-          </button>
-          <button
-            type="button"
-            onClick={() => onChangeTheme('prts')}
-            className={`flex items-center justify-center gap-2 py-2.5 text-xs font-medium transition-all ${
-              isPrts
-                ? 'rounded-xl bg-accent text-accent-ink'
-                : 'rounded-xl bg-card-elevated text-ink-secondary hover:text-ink'
-            }`}
-          >
-            <Terminal className="h-3.5 w-3.5" />
-            PRTS 终端风
-          </button>
+          {/* Group 3: Device & Schedule */}
+          <section className="space-y-1.5">
+            <div className="px-1 text-[11px] text-ink-muted">感知与日程</div>
+            <div className="surface-card divide-y divide-line-subtle px-4">
+              <SettingsRow
+                icon={Smartphone}
+                label="手机数据与充电提醒"
+                value={deviceSummary}
+                onClick={() => setActivePanel('device')}
+              />
+              <SettingsRow
+                icon={CalendarHeart}
+                label="自定义纪念日"
+                value={`${(state.anniversaries || []).length} 个`}
+                onClick={onOpenAnniversaries}
+              />
+            </div>
+          </section>
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="space-y-4">
+          {/* Group 2: AI, Voice & Weather */}
+          <section className="space-y-1.5">
+            <div className="px-1 text-[11px] text-ink-muted">模型与服务</div>
+            <div className="surface-card divide-y divide-line-subtle px-4">
+              <SettingsRow
+                icon={KeyRound}
+                label="大模型 API"
+                value={hasApiKey ? '已配置' : '未配置'}
+                valueClass={hasApiKey ? 'text-ok' : 'text-ink-muted'}
+                onClick={() => setActivePanel('api')}
+              />
+              <SettingsRow
+                icon={Volume2}
+                label="语音引擎与静音"
+                value={voiceSummary}
+                onClick={() => setActivePanel('voice')}
+              />
+              <SettingsRow
+                icon={CloudRain}
+                label="天气与早安推送"
+                value={weatherSummary}
+                onClick={() => setActivePanel('weather')}
+              />
+            </div>
+          </section>
+
+          {/* Group 4: Data & About */}
+          <section className="space-y-1.5">
+            <div className="px-1 text-[11px] text-ink-muted">数据与支持</div>
+            <div className="surface-card divide-y divide-line-subtle px-4">
+              <SettingsRow
+                icon={Database}
+                label="数据备份与管理"
+                value={`${entryCount} 篇日记`}
+                onClick={() => setActivePanel('data')}
+              />
+              <SettingsRow
+                icon={BookOpen}
+                label="应用说明书"
+                value="离线可阅"
+                onClick={() => setManualOpen(true)}
+              />
+              <SettingsRow
+                icon={Info}
+                label="关于本软件"
+                value={state.easterEggUnlocked ? 'v1.0 · ✨' : 'v1.0'}
+                onClick={() => {
+                  setUnlockToast(false);
+                  setAboutOpen(true);
+                }}
+              />
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <p className="pb-2 text-center text-[11px] text-ink-muted">
+        v1.0 · 本机存储（localStorage + IndexedDB）
+      </p>
+
+      {/* ==================== Sub-page SideDrawers ==================== */}
+
+      {/* 1. Appearance & Identity */}
+      <SideDrawer
+        open={activePanel === 'appearance'}
+        onClose={() => setActivePanel(null)}
+        title="外观与称呼"
+        subtitle={isPrts ? 'APPEARANCE' : undefined}
+      >
+        <div className="space-y-4 text-xs">
+          <div className="space-y-2">
+            <div className="text-[11px] text-ink-secondary">主题风格</div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => onChangeTheme('minimal')}
+                className={`flex items-center justify-center gap-2 py-2.5 text-xs font-medium transition-all ${
+                  !isPrts
+                    ? 'rounded-xl bg-[#E2E4E9] text-[#101113]'
+                    : 'rounded-xl border border-line bg-bg text-ink-secondary hover:text-ink'
+                }`}
+              >
+                <Moon className="h-3.5 w-3.5" />
+                极简暗夜风
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeTheme('prts')}
+                className={`flex items-center justify-center gap-2 py-2.5 text-xs font-medium transition-all ${
+                  isPrts
+                    ? 'rounded-xl bg-accent text-accent-ink'
+                    : 'rounded-xl bg-card-elevated text-ink-secondary hover:text-ink'
+                }`}
+              >
+                <Terminal className="h-3.5 w-3.5" />
+                PRTS 终端风
+              </button>
+            </div>
+          </div>
+
           <div className="space-y-1.5">
             <label className="text-[11px] text-ink-secondary">称呼</label>
             <input
@@ -544,6 +686,7 @@ export function SettingsView({
               className="surface-control w-full px-3 py-2 text-sm placeholder:text-ink-muted"
             />
           </div>
+
           <div className="space-y-1.5">
             <label className="text-[11px] text-ink-secondary">晚间休息时间</label>
             <input
@@ -554,16 +697,15 @@ export function SettingsView({
             />
           </div>
         </div>
-      </section>
+      </SideDrawer>
 
-      {/* Voice Style Import System */}
-      <section className="surface-card space-y-3.5 p-4">
-        <div className="flex items-center justify-between">
-          <h2 className="meta-label text-xs text-ink-secondary">
-            {isPrts ? 'VOICE PERSONAS // 播报语言风格' : '播报语言风格'}
-          </h2>
-          <span className="metric-num text-[11px] text-ink-muted">{personas.length} 套</span>
-        </div>
+      {/* 2. Voice Personas */}
+      <SideDrawer
+        open={activePanel === 'personas'}
+        onClose={() => setActivePanel(null)}
+        title="播报语言风格"
+        subtitle={isPrts ? `PERSONAS · ${personas.length}` : `${personas.length} 套`}
+      >
         <PersonaManager
           theme={state.theme}
           personas={personas}
@@ -574,370 +716,60 @@ export function SettingsView({
           avatars={state.avatars || {}}
           onSetAvatar={onSetAvatar}
         />
-      </section>
+      </SideDrawer>
 
-      {/* Weather Integration Config */}
-      <section className="surface-card space-y-3.5 p-4">
-        <div className="flex items-center justify-between">
-          <h2 className="meta-label flex items-center gap-1.5 text-xs text-ink-secondary">
-            <CloudRain className="h-3.5 w-3.5 text-accent" />
-            {isPrts ? 'METEO FEED // 城市气象' : '城市与天气配置'}
-          </h2>
-          <span
-            className={`meta-label rounded-md px-1.5 py-0.5 text-[10px] ${
-              state.weatherConfig?.cached
-                ? 'bg-ok/15 text-ok'
-                : 'bg-card-elevated text-ink-muted'
-            }`}
-          >
-            {state.weatherConfig?.cached ? '已接入' : '未启用'}
-          </span>
-        </div>
-
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={() => onChangeWeatherConfig({ provider: 'open-meteo', cached: null })}
-            className={`rounded-xl py-2 text-[11px] transition-colors ${
-              state.weatherConfig?.provider !== 'qweather'
-                ? 'bg-accent font-medium text-accent-ink'
-                : 'bg-card-elevated text-ink-secondary hover:text-ink'
-            }`}
-          >
-            Open-Meteo（免 Key）
-          </button>
-          <button
-            type="button"
-            onClick={() => onChangeWeatherConfig({ provider: 'qweather', cached: null })}
-            className={`rounded-xl py-2 text-[11px] transition-colors ${
-              state.weatherConfig?.provider === 'qweather'
-                ? 'bg-accent font-medium text-accent-ink'
-                : 'bg-card-elevated text-ink-secondary hover:text-ink'
-            }`}
-          >
-            和风天气 (QWeather)
-          </button>
-        </div>
-
-        <div className="flex gap-2">
-          <input
-            type="text"
-            value={state.weatherConfig?.city || ''}
-            onChange={(e) => {
-              const nextCity = e.target.value;
-              const keepCache =
-                state.weatherConfig?.cached?.queryCity &&
-                state.weatherConfig.cached.queryCity.trim() === nextCity.trim();
-              onChangeWeatherConfig({
-                city: nextCity,
-                cached: keepCache ? state.weatherConfig.cached : null,
-              });
-            }}
-            placeholder="输入城市名（如 上海 / 北京 / 杭州）"
-            className="surface-control min-w-0 flex-1 px-3 py-2 text-xs placeholder:text-ink-muted"
-          />
-          <button
-            type="button"
-            onClick={handleTestWeather}
-            disabled={weatherTesting || !state.weatherConfig?.city?.trim()}
-            className="theme-btn-ghost inline-flex shrink-0 items-center gap-1.5 px-3 py-2 text-xs disabled:opacity-45"
-          >
-            {weatherTesting ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <RefreshCw className="h-3.5 w-3.5" />
-            )}
-            <span>获取</span>
-          </button>
-        </div>
-
-        {state.weatherConfig?.provider === 'qweather' && (
-          <div className="space-y-2.5 pt-1">
-            <input
-              type="password"
-              value={state.weatherConfig?.qweatherApiKey || ''}
-              onChange={(e) => onChangeWeatherConfig({ qweatherApiKey: e.target.value })}
-              placeholder="和风天气 API Key"
-              className="surface-control metric-num w-full px-3 py-2 text-xs placeholder:text-ink-muted"
-            />
-            <input
-              type="url"
-              value={state.weatherConfig?.qweatherHost || ''}
-              onChange={(e) => onChangeWeatherConfig({ qweatherHost: e.target.value })}
-              placeholder="https://devapi.qweather.com"
-              className="surface-control metric-num w-full px-3 py-2 text-xs placeholder:text-ink-muted"
-            />
-          </div>
-        )}
-
-        {weatherResult && !weatherResult.ok && (
-          <div className="rounded-lg bg-danger/10 p-2.5 text-xs text-danger">
-            {weatherResult.error}
-          </div>
-        )}
-
-        {state.weatherConfig?.cached && (
-          <div className="rounded-xl bg-card-elevated px-3 py-2.5 text-xs leading-relaxed text-ink-secondary">
-            <div className="flex items-center justify-between text-ink">
-              <span className="font-medium">
-                {state.weatherConfig.cached.cityName} · {state.weatherConfig.cached.weatherText}
-              </span>
-              <span className="metric-num font-semibold text-accent">
-                {state.weatherConfig.cached.currentTemp}℃
-              </span>
-            </div>
-            <div className="metric-num mt-1 text-[11px] text-ink-muted">
-              明日 {state.weatherConfig.cached.tomorrowMin}~{state.weatherConfig.cached.tomorrowMax}℃ ·{' '}
-              {state.weatherConfig.cached.tempDiffText} · 降雨概率 {state.weatherConfig.cached.tomorrowPrecipProb}%
-            </div>
-          </div>
-        )}
-
-        {/* Next-Morning Weather Local Notification (Android Capacitor) */}
-        <div className="space-y-3 border-t border-line-subtle pt-3.5">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex min-w-0 items-center gap-2">
-              <Bell className="h-4 w-4 shrink-0 text-accent" />
-              <div className="min-w-0">
-                <div className="text-xs font-medium text-ink">次日早安天气推送</div>
-                <div className="text-[10px] leading-snug text-ink-muted">
-                  生成播报或刷新天气时自动预约明日提醒（含早间日程）
-                </div>
-              </div>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={Boolean(state.morningPushConfig?.enabled)}
-              onClick={handleToggleMorningPush}
-              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
-                state.morningPushConfig?.enabled
-                  ? 'border-accent bg-accent'
-                  : 'border-line-strong bg-card-elevated'
-              }`}
-              aria-label={state.morningPushConfig?.enabled ? '关闭次日早安推送' : '开启次日早安推送'}
-            >
-              <span
-                className={`pointer-events-none block h-4 w-4 rounded-full shadow-sm transition-transform duration-200 ${
-                  state.morningPushConfig?.enabled
-                    ? 'translate-x-[22px] bg-accent-ink'
-                    : 'translate-x-[3px] bg-ink-secondary'
-                }`}
-              />
-            </button>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <label className="shrink-0 text-[11px] text-ink-secondary">推送时间</label>
-            <input
-              type="time"
-              value={state.morningPushConfig?.time || '07:30'}
-              onChange={(e) => handleChangeMorningTime(e.target.value)}
-              className="surface-control metric-num w-28 px-2.5 py-1.5 text-xs"
-            />
-            <button
-              type="button"
-              onClick={handleSendTestPush}
-              disabled={pushTesting}
-              className="theme-btn-ghost flex flex-1 items-center justify-center gap-1.5 py-1.5 text-[11px] disabled:opacity-45"
-            >
-              {pushTesting ? (
-                <Loader2 className="h-3 w-3 animate-spin" />
-              ) : (
-                <Send className="h-3 w-3 text-accent" />
-              )}
-              <span>发送测试通知（5秒）</span>
-            </button>
-          </div>
-
-          <div className="rounded-xl bg-bg/50 px-3 py-2 text-[11px] leading-relaxed text-ink-secondary">
-            <div className="meta-label mb-0.5 text-[9px] text-accent">
-              {morningPreview.title}
-            </div>
-            <div>{morningPreview.body}</div>
-          </div>
-
-          {pushFeedback && (
-            <div
-              className={`rounded-lg px-2.5 py-1.5 text-[11px] ${
-                pushFeedback.type === 'ok'
-                  ? 'bg-ok/10 text-ok'
-                  : 'bg-danger/10 text-danger'
-              }`}
-            >
-              {pushFeedback.msg}
-            </div>
-          )}
-        </div>
-      </section>
-
-      {/* Evening charging invite */}
-      <section className="surface-card space-y-3 p-4">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2">
-            <BatteryCharging className="h-4 w-4 shrink-0 text-accent" />
-            <div className="min-w-0">
-              <div className="text-xs font-medium text-ink">
-                {isPrts ? 'CHARGE TRIGGER // 晚间充电触发提醒' : '晚间充电触发提醒'}
-              </div>
-              <div className="text-[10px] leading-snug text-ink-muted">
-                休息时间前 90 分钟至次日 02:00 插上充电线且今晚尚未播报时，弹出一条邀请
-              </div>
-            </div>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={chargeEnabled}
-            onClick={handleToggleChargeInvite}
-            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
-              chargeEnabled ? 'border-accent bg-accent' : 'border-line-strong bg-card-elevated'
-            }`}
-            aria-label={chargeEnabled ? '关闭晚间充电触发提醒' : '开启晚间充电触发提醒'}
-          >
-            <span
-              className={`pointer-events-none block h-4 w-4 rounded-full shadow-sm transition-transform duration-200 ${
-                chargeEnabled ? 'translate-x-[22px] bg-accent-ink' : 'translate-x-[3px] bg-ink-secondary'
-              }`}
-            />
-          </button>
-        </div>
-
-        {!nativeAvailable && (
-          <p className="rounded-xl bg-card-elevated/60 px-3 py-2 text-[11px] leading-relaxed text-ink-muted">
-            仅在安装 Android APK 后生效（由原生服务监听插电广播）。网页端可先保存开关状态。
-          </p>
-        )}
-
-        {nativeAvailable && chargeEnabled && chargeMediaGranted === false && (
-          <div className="flex items-center justify-between gap-2 rounded-xl bg-card-elevated/60 px-3 py-2 text-[11px] text-ink-secondary">
-            <span>尚未开启「通知使用权」，插电监听暂不可用</span>
-            <button
-              type="button"
-              onClick={() => openMediaSettings()}
-              className="theme-btn-primary shrink-0 px-2.5 py-1 text-[11px]"
-            >
-              去开启
-            </button>
-          </div>
-        )}
-
-        <div className="rounded-xl bg-bg/50 px-3 py-2 text-[11px] leading-relaxed text-ink-secondary">
-          <div className="meta-label mb-0.5 text-[9px] text-accent">
-            {isPrts ? '[终端接入外部供电]' : '晚间简报'}
-          </div>
-          <div>
-            {isPrts
-              ? `${state.userName?.trim() || '博士'}，是否立即启动今日夜间简报？`
-              : '已接通电源，要听今晚的总结吗？'}
-          </div>
-        </div>
-
-        {chargeMsg && (
-          <div
-            className={`rounded-lg px-2.5 py-1.5 text-[11px] ${
-              chargeMsg.type === 'err'
-                ? 'bg-danger/10 text-danger'
-                : 'bg-card-elevated text-ink-secondary'
-            }`}
-          >
-            {chargeMsg.msg}
-          </div>
-        )}
-      </section>
-
-      {/* Native Android Device Insights Permissions */}
-      <section className="surface-card space-y-3 p-4">
-        <h2 className="meta-label flex items-center gap-1.5 text-xs text-ink-secondary">
-          <Smartphone className="h-3.5 w-3.5 text-accent" />
-          {isPrts ? 'DEVICE INSIGHTS // 手机数据感知授权' : '手机数据感知授权'}
-        </h2>
-        <DeviceInsightsPanel
-          theme={state.theme}
-          usageStats={state.deviceInsights?.usageStats}
-          songsData={state.deviceInsights?.songsData}
-          onSyncInsights={onSyncInsights}
-        />
-      </section>
-
-      {/* Daily Quote Config */}
-      <section className="surface-card space-y-3 p-4">
-        <div className="flex items-center justify-between">
-          <h2 className="meta-label flex items-center gap-1.5 text-xs text-ink-secondary">
-            <Quote className="h-3.5 w-3.5 text-accent" />
-            {isPrts ? 'DAILY QUOTE // 每日一言' : '每日一言'}
-          </h2>
-          <span className="metric-num text-[11px] text-ink-muted">
-            自定义 {(state.quoteConfig?.customQuotes || []).length} 条
-          </span>
-        </div>
-
-        <div className="grid grid-cols-3 gap-1.5">
-          {[
-            { id: 'auto', label: '跟随主题' },
-            { id: 'online', label: '联网一言' },
-            { id: 'local', label: '仅本地库' },
-          ].map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              onClick={() => onChangeQuoteConfig?.({ mode: opt.id })}
-              className={`rounded-xl py-2 text-[11px] transition-colors ${
-                (state.quoteConfig?.mode || 'auto') === opt.id
-                  ? 'bg-accent font-medium text-accent-ink'
-                  : 'bg-card-elevated text-ink-secondary hover:text-ink'
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
-
-        <p className="text-[11px] leading-relaxed text-ink-muted">
-          「跟随主题」模式下：极简风联网获取 Hitokoto 一言（断网自动切换 20 条本地兜底）；PRTS 风优先使用内置 20 条泰拉/罗德岛克制语录。
-        </p>
-
-        <button
-          type="button"
-          onClick={() => setQuoteDrawerOpen(true)}
-          className="theme-btn-ghost flex w-full items-center justify-between px-3.5 py-2.5 text-xs"
-        >
-          <span>管理自定义语录</span>
-          <Plus className="h-3.5 w-3.5 text-accent" />
-        </button>
-      </section>
-
-      {/* Custom Quotes SideDrawer */}
+      {/* 3. Daily Quote & Custom Quotes */}
       <SideDrawer
-        open={quoteDrawerOpen}
-        onClose={() => setQuoteDrawerOpen(false)}
-        title="自定义每日一言"
-        subtitle={isPrts ? 'QUOTES // 语录库' : '自定义语录'}
+        open={activePanel === 'quote'}
+        onClose={() => setActivePanel(null)}
+        title="每日一言"
+        subtitle={isPrts ? 'QUOTES' : undefined}
       >
         <div className="space-y-4 text-xs">
-          <form onSubmit={handleAddCustomQuote} className="space-y-2.5 rounded-2xl bg-card-elevated/60 p-3.5">
-            <div className="space-y-1">
-              <label className="text-[11px] text-ink-secondary">语录内容 *</label>
-              <textarea
-                rows={3}
-                maxLength={140}
-                value={newQuoteText}
-                onChange={(e) => setNewQuoteText(e.target.value)}
-                placeholder="写一句让你感到平静或有力量的话……"
-                className="surface-control w-full resize-none px-3 py-2 text-xs leading-relaxed placeholder:text-ink-muted"
-              />
+          <div className="space-y-2">
+            <div className="text-[11px] text-ink-secondary">语录来源</div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {[
+                { id: 'auto', label: '跟随主题' },
+                { id: 'online', label: '联网一言' },
+                { id: 'local', label: '仅本地库' },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => onChangeQuoteConfig?.({ mode: opt.id })}
+                  className={`rounded-xl py-2 text-[11px] transition-colors ${
+                    (state.quoteConfig?.mode || 'auto') === opt.id
+                      ? 'bg-accent font-medium text-accent-ink'
+                      : 'bg-card-elevated text-ink-secondary hover:text-ink'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
             </div>
-            <div className="space-y-1">
-              <label className="text-[11px] text-ink-secondary">出处 / 人物（选填）</label>
-              <input
-                type="text"
-                maxLength={24}
-                value={newQuoteFrom}
-                onChange={(e) => setNewQuoteFrom(e.target.value)}
-                placeholder="例如：凯尔希 / 某本书"
-                className="surface-control w-full px-3 py-2 text-xs placeholder:text-ink-muted"
-              />
-            </div>
+          </div>
+
+          <form
+            onSubmit={handleAddCustomQuote}
+            className="space-y-2.5 rounded-2xl bg-card-elevated/60 p-3.5"
+          >
+            <textarea
+              rows={3}
+              maxLength={140}
+              value={newQuoteText}
+              onChange={(e) => setNewQuoteText(e.target.value)}
+              placeholder="添加一句自定义语录…"
+              className="surface-control w-full resize-none px-3 py-2 text-xs leading-relaxed placeholder:text-ink-muted"
+            />
+            <input
+              type="text"
+              maxLength={24}
+              value={newQuoteFrom}
+              onChange={(e) => setNewQuoteFrom(e.target.value)}
+              placeholder="出处（选填）"
+              className="surface-control w-full px-3 py-2 text-xs placeholder:text-ink-muted"
+            />
             <button
               type="submit"
               disabled={!newQuoteText.trim()}
@@ -948,13 +780,11 @@ export function SettingsView({
           </form>
 
           <div className="space-y-2">
-            <div className="meta-label text-[10px] text-ink-muted">
+            <div className="text-[11px] text-ink-muted">
               已添加（{(state.quoteConfig?.customQuotes || []).length}）
             </div>
             {(state.quoteConfig?.customQuotes || []).length === 0 ? (
-              <p className="py-4 text-center text-ink-muted">
-                尚未添加自定义语录。添加后会与内置语录一同随机展示。
-              </p>
+              <p className="py-3 text-center text-ink-muted">暂无自定义语录</p>
             ) : (
               (state.quoteConfig?.customQuotes || []).map((q) => (
                 <div
@@ -963,7 +793,7 @@ export function SettingsView({
                 >
                   <div className="min-w-0 flex-1 space-y-1">
                     <p className="leading-relaxed text-ink">{q.text}</p>
-                    {q.from && <div className="text-[10px] text-ink-muted">—— {q.from}</div>}
+                    {q.from && <div className="text-[10px] text-ink-muted">· {q.from}</div>}
                   </div>
                   <button
                     type="button"
@@ -980,244 +810,14 @@ export function SettingsView({
         </div>
       </SideDrawer>
 
-      {/* Voice Synthesis Engine & Local Cache */}
-      <section className="surface-card space-y-3.5 p-4">
-        <div className="flex items-center justify-between">
-          <h2 className="meta-label flex items-center gap-1.5 text-xs text-ink-secondary">
-            <Volume2 className="h-3.5 w-3.5 text-accent" />
-            {isPrts ? 'VOICE ENGINE // 语音引擎与缓存' : '语音引擎与缓存'}
-          </h2>
-          <span className="metric-num text-[11px] text-ink-muted">
-            语速 {state.ttsRate.toFixed(2)}x
-          </span>
-        </div>
-
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={() => onChangeTtsConfig({ engine: 'browser' })}
-            className={`rounded-xl py-2 text-[11px] transition-colors ${
-              state.ttsConfig?.engine !== 'cloud'
-                ? 'bg-accent font-medium text-accent-ink'
-                : 'bg-card-elevated text-ink-secondary hover:text-ink'
-            }`}
-          >
-            浏览器自带（兜底）
-          </button>
-          <button
-            type="button"
-            onClick={() => onChangeTtsConfig({ engine: 'cloud' })}
-            className={`rounded-xl py-2 text-[11px] transition-colors ${
-              state.ttsConfig?.engine === 'cloud'
-                ? 'bg-accent font-medium text-accent-ink'
-                : 'bg-card-elevated text-ink-secondary hover:text-ink'
-            }`}
-          >
-            云端高拟人 TTS
-          </button>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <span className="text-[11px] text-ink-secondary">全局语速</span>
-          <input
-            type="range"
-            min={0.65}
-            max={1.45}
-            step={0.05}
-            value={state.ttsRate}
-            style={{ '--progress': `${((state.ttsRate - 0.65) / 0.8) * 100}%` }}
-            onChange={(e) => onChangeTtsRate(Number(e.target.value))}
-            className="app-slider flex-1"
-            aria-label="全局语速调节"
-          />
-          <span className="metric-num w-10 text-right text-[11px] text-ink-secondary">
-            {state.ttsRate.toFixed(2)}x
-          </span>
-        </div>
-
-        {state.ttsConfig?.engine === 'cloud' && (
-          <div className="space-y-2.5 border-t border-line-subtle pt-3">
-            <div className="grid grid-cols-3 gap-1.5">
-              {Object.entries(TTS_PROVIDER_PRESETS).map(([id, preset]) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => handleSelectTtsProvider(id)}
-                  className={`rounded-lg px-2 py-1.5 text-[10px] transition-colors ${
-                    (state.ttsConfig?.provider || 'openai-compat') === id
-                      ? 'bg-accent-soft font-medium text-accent ring-1 ring-accent/40'
-                      : 'bg-card-elevated text-ink-muted hover:text-ink'
-                  }`}
-                >
-                  {preset.label.split(' ')[0]}
-                </button>
-              ))}
-            </div>
-
-            <p className="text-[11px] leading-relaxed text-ink-muted">{activeTtsPreset?.hint}</p>
-
-            <input
-              type="url"
-              value={state.ttsConfig?.endpoint || ''}
-              onChange={(e) => onChangeTtsConfig({ endpoint: e.target.value })}
-              placeholder="TTS 接口地址"
-              className="surface-control metric-num w-full px-3 py-2 text-xs placeholder:text-ink-muted"
-            />
-
-            {state.ttsConfig?.provider === 'volcengine' && (
-              <input
-                type="text"
-                value={state.ttsConfig?.appId || ''}
-                onChange={(e) => onChangeTtsConfig({ appId: e.target.value })}
-                placeholder="火山引擎 AppID"
-                className="surface-control metric-num w-full px-3 py-2 text-xs placeholder:text-ink-muted"
-              />
-            )}
-
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                type="text"
-                value={state.ttsConfig?.model || ''}
-                onChange={(e) => onChangeTtsConfig({ model: e.target.value })}
-                placeholder="Model"
-                className="surface-control metric-num w-full px-3 py-2 text-xs placeholder:text-ink-muted"
-              />
-              <input
-                type="text"
-                value={state.ttsConfig?.voiceId || ''}
-                onChange={(e) => onChangeTtsConfig({ voiceId: e.target.value })}
-                placeholder="音色 ID"
-                className="surface-control metric-num w-full px-3 py-2 text-xs placeholder:text-ink-muted"
-              />
-            </div>
-
-            <div className="relative">
-              <input
-                type={showTtsKey ? 'text' : 'password'}
-                value={state.ttsConfig?.apiKey || ''}
-                onChange={(e) => {
-                  setTtsResult(null);
-                  onChangeTtsConfig({ apiKey: e.target.value });
-                }}
-                placeholder="云端 TTS API Key / Token（仅存本机）"
-                className="surface-control metric-num w-full py-2 pl-3 pr-9 text-xs placeholder:text-ink-muted"
-              />
-              <button
-                type="button"
-                onClick={() => setShowTtsKey((v) => !v)}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-muted hover:text-ink"
-                aria-label="显示/隐藏"
-              >
-                {showTtsKey ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-              </button>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleTestCloudTts}
-              disabled={ttsTesting || !state.ttsConfig?.apiKey?.trim()}
-              className="theme-btn-ghost flex w-full items-center justify-center gap-1.5 py-2 text-xs disabled:opacity-45"
-            >
-              {ttsTesting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-              <span>{ttsTesting ? '合成中…' : '试听云端语音'}</span>
-            </button>
-
-            {ttsResult && (
-              <div
-                className={`rounded-lg p-2.5 text-xs ${
-                  ttsResult.ok ? 'bg-ok/10 text-ok' : 'bg-danger/10 text-danger'
-                }`}
-              >
-                {ttsResult.msg}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* IndexedDB audio cache status */}
-        <div className="flex items-center justify-between border-t border-line-subtle pt-3 text-xs">
-          <span className="inline-flex items-center gap-1.5 text-ink-secondary">
-            <Database className="h-3.5 w-3.5 text-accent" />
-            本地音频缓存：{cacheStats.count} 条（{formatBytes(cacheStats.totalBytes)}）
-          </span>
-          {cacheStats.count > 0 && (
-            <button
-              type="button"
-              onClick={handleClearAudioCache}
-              className="text-[11px] text-ink-muted hover:text-danger"
-            >
-              清理缓存
-            </button>
-          )}
-        </div>
-
-        {/* Flip-to-mute toggle (with iOS Safari DeviceOrientationEvent.requestPermission) */}
-        <div className="space-y-2 border-t border-line-subtle pt-3">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex min-w-0 items-center gap-2">
-              <Smartphone className="h-4 w-4 shrink-0 text-accent" />
-              <div className="min-w-0">
-                <div className="text-xs font-medium text-ink">翻转静音</div>
-                <div className="text-[10px] leading-snug text-ink-muted">
-                  {orientationSupported
-                    ? '播放时屏幕朝下扣在桌面超 1 秒，自动淡出并暂停'
-                    : '当前设备不支持方向传感器'}
-                </div>
-              </div>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={state.flipToMuteEnabled !== false}
-              onClick={handleToggleFlipToMute}
-              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
-                state.flipToMuteEnabled !== false
-                  ? 'border-accent bg-accent'
-                  : 'border-line-strong bg-card-elevated'
-              }`}
-              aria-label={state.flipToMuteEnabled !== false ? '关闭翻转静音' : '开启翻转静音'}
-            >
-              <span
-                className={`pointer-events-none block h-4 w-4 rounded-full shadow-sm transition-transform duration-200 ${
-                  state.flipToMuteEnabled !== false
-                    ? 'translate-x-[22px] bg-accent-ink'
-                    : 'translate-x-[3px] bg-ink-secondary'
-                }`}
-              />
-            </button>
-          </div>
-          {iosNeedsPerm && (
-            <p className="text-[10px] leading-relaxed text-ink-muted">
-              iPhone Safari 需在点击开关时授权「动作与方向」；若刚打开主屏幕 App，请先关闭再重新开启一次以弹出授权框。
-            </p>
-          )}
-          {orientationMsg && (
-            <div className="rounded-lg bg-card-elevated px-2.5 py-1.5 text-[11px] text-ink-secondary">
-              {orientationMsg}
-            </div>
-          )}
-        </div>
-      </section>
-
-      {/* LLM API Config */}
-      <section className="surface-card space-y-4 p-4">
-        <div className="flex items-center justify-between">
-          <h2 className="meta-label flex items-center gap-1.5 text-xs text-ink-secondary">
-            <KeyRound className="h-3.5 w-3.5 text-accent" />
-            {isPrts ? 'LLM ENDPOINT // 模型接口' : '大模型 API 配置'}
-          </h2>
-          <span
-            className={`meta-label rounded-md px-1.5 py-0.5 text-[10px] ${
-              state.apiConfig.apiKey?.trim()
-                ? 'bg-ok/15 text-ok'
-                : 'bg-card-elevated text-ink-muted'
-            }`}
-          >
-            {state.apiConfig.apiKey?.trim() ? '已配置' : '未配置'}
-          </span>
-        </div>
-
-        <div className="space-y-3">
+      {/* 4. LLM API */}
+      <SideDrawer
+        open={activePanel === 'api'}
+        onClose={() => setActivePanel(null)}
+        title="大模型 API"
+        subtitle={isPrts ? 'LLM ENDPOINT' : undefined}
+      >
+        <div className="space-y-3.5 text-xs">
           <div className="space-y-1">
             <label className="text-[11px] text-ink-secondary">Base URL</label>
             <input
@@ -1264,12 +864,12 @@ export function SettingsView({
             </div>
           </div>
 
-          <div className="flex gap-2">
+          <div className="flex gap-2 pt-1">
             <button
               type="button"
               onClick={handleTest}
               disabled={testing || !state.apiConfig.apiKey?.trim()}
-              className="theme-btn-ghost flex flex-1 items-center justify-center gap-1.5 py-2 text-xs disabled:opacity-45"
+              className="theme-btn-primary flex flex-1 items-center justify-center gap-1.5 py-2.5 text-xs disabled:opacity-45"
             >
               {testing ? (
                 <>
@@ -1280,16 +880,16 @@ export function SettingsView({
                 '测试连通性'
               )}
             </button>
-            {state.apiConfig.apiKey?.trim() && (
+            {hasApiKey && (
               <button
                 type="button"
                 onClick={() => {
                   setTestResult(null);
                   onChangeApiConfig({ apiKey: '' });
                 }}
-                className="px-3 py-2 text-xs text-ink-muted hover:text-danger"
+                className="theme-btn-ghost px-3 py-2.5 text-xs text-ink-muted hover:text-danger"
               >
-                清除 Key
+                清除
               </button>
             )}
           </div>
@@ -1307,123 +907,598 @@ export function SettingsView({
               )}
               <span className="break-words">
                 {testResult.ok
-                  ? `连接正常（${testResult.latencyMs}ms），回复：${testResult.reply}`
+                  ? `连接正常（${testResult.latencyMs}ms）`
                   : testResult.error}
               </span>
             </div>
           )}
         </div>
-      </section>
+      </SideDrawer>
 
-      {/* Data Management & Wizard */}
-      <section className="surface-card space-y-3 p-4">
-        <h2 className="meta-label text-xs text-ink-secondary">
-          {isPrts ? 'DATA MANAGEMENT // 数据管理' : '数据管理'}
-        </h2>
-
-        <button
-          type="button"
-          onClick={handleExportMarkdown}
-          className="theme-btn-ghost flex w-full items-center justify-between px-3.5 py-2.5 text-xs"
-        >
-          <span className="inline-flex items-center gap-2">
-            <FileText className="h-3.5 w-3.5 text-accent" />
-            一键导出日记（Markdown .md）
-          </span>
-          <Download className="h-3.5 w-3.5 text-ink-muted" />
-        </button>
-
-        <div className="space-y-2 rounded-xl bg-card-elevated/45 p-3">
+      {/* 5. Voice Engine, Cache & Flip-to-Mute */}
+      <SideDrawer
+        open={activePanel === 'voice'}
+        onClose={() => setActivePanel(null)}
+        title="语音引擎与静音"
+        subtitle={isPrts ? 'VOICE ENGINE' : undefined}
+      >
+        <div className="space-y-4 text-xs">
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
-              onClick={handleExportJsonBackup}
-              className="theme-btn-ghost flex items-center justify-center gap-1.5 bg-card py-2 text-xs"
+              onClick={() => onChangeTtsConfig({ engine: 'browser' })}
+              className={`rounded-xl py-2 text-[11px] transition-colors ${
+                state.ttsConfig?.engine !== 'cloud'
+                  ? 'bg-accent font-medium text-accent-ink'
+                  : 'bg-card-elevated text-ink-secondary hover:text-ink'
+              }`}
             >
-              <Download className="h-3.5 w-3.5 text-accent" />
-              导出完整备份
+              浏览器语音
             </button>
             <button
               type="button"
-              onClick={() => backupFileInputRef.current?.click()}
-              className="theme-btn-ghost flex items-center justify-center gap-1.5 bg-card py-2 text-xs"
+              onClick={() => onChangeTtsConfig({ engine: 'cloud' })}
+              className={`rounded-xl py-2 text-[11px] transition-colors ${
+                state.ttsConfig?.engine === 'cloud'
+                  ? 'bg-accent font-medium text-accent-ink'
+                  : 'bg-card-elevated text-ink-secondary hover:text-ink'
+              }`}
             >
-              <Upload className="h-3.5 w-3.5 text-accent" />
-              导入备份恢复
+              云端 TTS
             </button>
           </div>
-          <input
-            ref={backupFileInputRef}
-            type="file"
-            accept=".json,application/json"
-            onChange={handlePickBackupFile}
-            className="hidden"
-          />
-          <label className="flex cursor-pointer items-center gap-2 px-1 text-[11px] text-ink-secondary">
+
+          <div className="flex items-center gap-3">
+            <span className="text-[11px] text-ink-secondary">语速</span>
             <input
-              type="checkbox"
-              checked={includeKeysInBackup}
-              onChange={(e) => setIncludeKeysInBackup(e.target.checked)}
-              className="h-3.5 w-3.5 accent-[#22BBFF]"
+              type="range"
+              min={0.65}
+              max={1.45}
+              step={0.05}
+              value={state.ttsRate}
+              style={{ '--progress': `${((state.ttsRate - 0.65) / 0.8) * 100}%` }}
+              onChange={(e) => onChangeTtsRate(Number(e.target.value))}
+              className="app-slider flex-1"
+              aria-label="全局语速调节"
             />
-            <span>导出 JSON 时包含 API Key（默认脱敏）</span>
-          </label>
-        </div>
-
-        {dataFeedback && (
-          <div
-            className={`rounded-lg px-3 py-2 text-xs ${
-              dataFeedback.type === 'ok'
-                ? 'bg-ok/10 text-ok'
-                : 'bg-danger/10 text-danger'
-            }`}
-          >
-            {dataFeedback.msg}
+            <span className="metric-num w-10 text-right text-[11px] text-ink-secondary">
+              {state.ttsRate.toFixed(2)}x
+            </span>
           </div>
-        )}
 
-        <div className="space-y-2 border-t border-line-subtle pt-2.5">
+          {state.ttsConfig?.engine === 'cloud' && (
+            <div className="space-y-2.5 border-t border-line-subtle pt-3">
+              <div className="grid grid-cols-3 gap-1.5">
+                {Object.entries(TTS_PROVIDER_PRESETS).map(([id, preset]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => handleSelectTtsProvider(id)}
+                    className={`rounded-lg px-2 py-1.5 text-[10px] transition-colors ${
+                      (state.ttsConfig?.provider || 'openai-compat') === id
+                        ? 'bg-accent-soft font-medium text-accent ring-1 ring-accent/40'
+                        : 'bg-card-elevated text-ink-muted hover:text-ink'
+                    }`}
+                  >
+                    {preset.label.split(' ')[0]}
+                  </button>
+                ))}
+              </div>
+
+              <p className="text-[11px] text-ink-muted">{activeTtsPreset?.hint}</p>
+
+              <input
+                type="url"
+                value={state.ttsConfig?.endpoint || ''}
+                onChange={(e) => onChangeTtsConfig({ endpoint: e.target.value })}
+                placeholder="TTS 接口地址"
+                className="surface-control metric-num w-full px-3 py-2 text-xs placeholder:text-ink-muted"
+              />
+
+              {state.ttsConfig?.provider === 'volcengine' && (
+                <input
+                  type="text"
+                  value={state.ttsConfig?.appId || ''}
+                  onChange={(e) => onChangeTtsConfig({ appId: e.target.value })}
+                  placeholder="火山引擎 AppID"
+                  className="surface-control metric-num w-full px-3 py-2 text-xs placeholder:text-ink-muted"
+                />
+              )}
+
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  value={state.ttsConfig?.model || ''}
+                  onChange={(e) => onChangeTtsConfig({ model: e.target.value })}
+                  placeholder="Model"
+                  className="surface-control metric-num w-full px-3 py-2 text-xs placeholder:text-ink-muted"
+                />
+                <input
+                  type="text"
+                  value={state.ttsConfig?.voiceId || ''}
+                  onChange={(e) => onChangeTtsConfig({ voiceId: e.target.value })}
+                  placeholder="音色 ID"
+                  className="surface-control metric-num w-full px-3 py-2 text-xs placeholder:text-ink-muted"
+                />
+              </div>
+
+              <div className="relative">
+                <input
+                  type={showTtsKey ? 'text' : 'password'}
+                  value={state.ttsConfig?.apiKey || ''}
+                  onChange={(e) => {
+                    setTtsResult(null);
+                    onChangeTtsConfig({ apiKey: e.target.value });
+                  }}
+                  placeholder="API Key / Token"
+                  className="surface-control metric-num w-full py-2 pl-3 pr-9 text-xs placeholder:text-ink-muted"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowTtsKey((v) => !v)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-muted hover:text-ink"
+                  aria-label="显示/隐藏"
+                >
+                  {showTtsKey ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleTestCloudTts}
+                disabled={ttsTesting || !state.ttsConfig?.apiKey?.trim()}
+                className="theme-btn-ghost flex w-full items-center justify-center gap-1.5 py-2 text-xs disabled:opacity-45"
+              >
+                {ttsTesting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                <span>{ttsTesting ? '合成中…' : '试听云端语音'}</span>
+              </button>
+
+              {ttsResult && (
+                <div
+                  className={`rounded-lg p-2.5 text-xs ${
+                    ttsResult.ok ? 'bg-ok/10 text-ok' : 'bg-danger/10 text-danger'
+                  }`}
+                >
+                  {ttsResult.msg}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Audio cache */}
+          <div className="flex items-center justify-between border-t border-line-subtle pt-3">
+            <span className="inline-flex items-center gap-1.5 text-ink-secondary">
+              <Database className="h-3.5 w-3.5 text-accent" />
+              缓存：{cacheStats.count} 条（{formatBytes(cacheStats.totalBytes)}）
+            </span>
+            {cacheStats.count > 0 && (
+              <button
+                type="button"
+                onClick={handleClearAudioCache}
+                className="text-[11px] text-ink-muted hover:text-danger"
+              >
+                清理
+              </button>
+            )}
+          </div>
+
+          {/* Flip-to-mute */}
+          <div className="space-y-2 border-t border-line-subtle pt-3">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <div className="font-medium text-ink">翻转静音</div>
+                <div className="text-[11px] text-ink-muted">
+                  {orientationSupported ? '屏幕朝下扣放 1 秒自动暂停' : '当前设备不支持'}
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={state.flipToMuteEnabled !== false}
+                onClick={handleToggleFlipToMute}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
+                  state.flipToMuteEnabled !== false
+                    ? 'border-accent bg-accent'
+                    : 'border-line-strong bg-card-elevated'
+                }`}
+                aria-label="翻转静音"
+              >
+                <span
+                  className={`pointer-events-none block h-4 w-4 rounded-full shadow-sm transition-transform duration-200 ${
+                    state.flipToMuteEnabled !== false
+                      ? 'translate-x-[22px] bg-accent-ink'
+                      : 'translate-x-[3px] bg-ink-secondary'
+                  }`}
+                />
+              </button>
+            </div>
+            {iosNeedsPerm && (
+              <p className="text-[10px] text-ink-muted">
+                iPhone 需点击开关授权「动作与方向」。
+              </p>
+            )}
+            {orientationMsg && (
+              <div className="rounded-lg bg-card-elevated px-2.5 py-1.5 text-[11px] text-ink-secondary">
+                {orientationMsg}
+              </div>
+            )}
+          </div>
+        </div>
+      </SideDrawer>
+
+      {/* 6. Weather & Morning Push */}
+      <SideDrawer
+        open={activePanel === 'weather'}
+        onClose={() => setActivePanel(null)}
+        title="天气与早安推送"
+        subtitle={isPrts ? 'METEO & BRIEFING' : undefined}
+      >
+        <div className="space-y-4 text-xs">
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => onChangeWeatherConfig({ provider: 'open-meteo', cached: null })}
+              className={`rounded-xl py-2 text-[11px] transition-colors ${
+                state.weatherConfig?.provider !== 'qweather'
+                  ? 'bg-accent font-medium text-accent-ink'
+                  : 'bg-card-elevated text-ink-secondary hover:text-ink'
+              }`}
+            >
+              Open-Meteo（免 Key）
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeWeatherConfig({ provider: 'qweather', cached: null })}
+              className={`rounded-xl py-2 text-[11px] transition-colors ${
+                state.weatherConfig?.provider === 'qweather'
+                  ? 'bg-accent font-medium text-accent-ink'
+                  : 'bg-card-elevated text-ink-secondary hover:text-ink'
+              }`}
+            >
+              和风天气
+            </button>
+          </div>
+
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={state.weatherConfig?.city || ''}
+              onChange={(e) => {
+                const nextCity = e.target.value;
+                const keepCache =
+                  state.weatherConfig?.cached?.queryCity &&
+                  state.weatherConfig.cached.queryCity.trim() === nextCity.trim();
+                onChangeWeatherConfig({
+                  city: nextCity,
+                  cached: keepCache ? state.weatherConfig.cached : null,
+                });
+              }}
+              placeholder="城市名（如 上海 / 北京）"
+              className="surface-control min-w-0 flex-1 px-3 py-2 text-xs placeholder:text-ink-muted"
+            />
+            <button
+              type="button"
+              onClick={handleTestWeather}
+              disabled={weatherTesting || !state.weatherConfig?.city?.trim()}
+              className="theme-btn-primary inline-flex shrink-0 items-center gap-1.5 px-3.5 py-2 text-xs disabled:opacity-45"
+            >
+              {weatherTesting ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5" />
+              )}
+              <span>获取</span>
+            </button>
+          </div>
+
+          {state.weatherConfig?.provider === 'qweather' && (
+            <div className="space-y-2">
+              <input
+                type="password"
+                value={state.weatherConfig?.qweatherApiKey || ''}
+                onChange={(e) => onChangeWeatherConfig({ qweatherApiKey: e.target.value })}
+                placeholder="和风天气 API Key"
+                className="surface-control metric-num w-full px-3 py-2 text-xs placeholder:text-ink-muted"
+              />
+              <input
+                type="url"
+                value={state.weatherConfig?.qweatherHost || ''}
+                onChange={(e) => onChangeWeatherConfig({ qweatherHost: e.target.value })}
+                placeholder="https://devapi.qweather.com"
+                className="surface-control metric-num w-full px-3 py-2 text-xs placeholder:text-ink-muted"
+              />
+            </div>
+          )}
+
+          {weatherResult && !weatherResult.ok && (
+            <div className="rounded-lg bg-danger/10 p-2.5 text-xs text-danger">
+              {weatherResult.error}
+            </div>
+          )}
+
+          {state.weatherConfig?.cached && (
+            <div className="rounded-xl bg-card-elevated px-3 py-2.5 text-xs">
+              <div className="flex items-center justify-between text-ink">
+                <span className="font-medium">
+                  {state.weatherConfig.cached.cityName} · {state.weatherConfig.cached.weatherText}
+                </span>
+                <span className="metric-num font-semibold text-accent">
+                  {state.weatherConfig.cached.currentTemp}℃
+                </span>
+              </div>
+              <div className="metric-num mt-1 text-[11px] text-ink-muted">
+                明日 {state.weatherConfig.cached.tomorrowMin}~{state.weatherConfig.cached.tomorrowMax}℃ ·
+                降水 {state.weatherConfig.cached.tomorrowPrecipProb}%
+              </div>
+            </div>
+          )}
+
+          {/* Morning Push */}
+          <div className="space-y-3 border-t border-line-subtle pt-4">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Bell className="h-4 w-4 text-accent" />
+                <div>
+                  <div className="font-medium text-ink">次日早安推送</div>
+                  <div className="text-[11px] text-ink-muted">结合天气与早间日程</div>
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={Boolean(state.morningPushConfig?.enabled)}
+                onClick={handleToggleMorningPush}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
+                  state.morningPushConfig?.enabled
+                    ? 'border-accent bg-accent'
+                    : 'border-line-strong bg-card-elevated'
+                }`}
+                aria-label="次日早安推送"
+              >
+                <span
+                  className={`pointer-events-none block h-4 w-4 rounded-full shadow-sm transition-transform duration-200 ${
+                    state.morningPushConfig?.enabled
+                      ? 'translate-x-[22px] bg-accent-ink'
+                      : 'translate-x-[3px] bg-ink-secondary'
+                  }`}
+                />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <input
+                type="time"
+                value={state.morningPushConfig?.time || '07:30'}
+                onChange={(e) => handleChangeMorningTime(e.target.value)}
+                className="surface-control metric-num w-28 px-2.5 py-1.5 text-xs"
+              />
+              <button
+                type="button"
+                onClick={handleSendTestPush}
+                disabled={pushTesting}
+                className="theme-btn-ghost flex flex-1 items-center justify-center gap-1.5 py-1.5 text-[11px] disabled:opacity-45"
+              >
+                {pushTesting ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <Send className="h-3 w-3 text-accent" />
+                )}
+                <span>测试通知（5秒）</span>
+              </button>
+            </div>
+
+            <div className="rounded-xl bg-bg/50 px-3 py-2 text-[11px] leading-relaxed text-ink-secondary">
+              <div className="meta-label mb-0.5 text-[9px] text-accent">
+                {morningPreview.title}
+              </div>
+              <div>{morningPreview.body}</div>
+            </div>
+
+            {pushFeedback && (
+              <div
+                className={`rounded-lg px-2.5 py-1.5 text-[11px] ${
+                  pushFeedback.type === 'ok'
+                    ? 'bg-ok/10 text-ok'
+                    : 'bg-danger/10 text-danger'
+                }`}
+              >
+                {pushFeedback.msg}
+              </div>
+            )}
+          </div>
+        </div>
+      </SideDrawer>
+
+      {/* 7. Device Insights & Charge Trigger */}
+      <SideDrawer
+        open={activePanel === 'device'}
+        onClose={() => setActivePanel(null)}
+        title="手机数据与充电提醒"
+        subtitle={isPrts ? 'ANDROID SENSORS' : 'Android 原生能力'}
+      >
+        <div className="space-y-4 text-xs">
+          <DeviceInsightsPanel
+            theme={state.theme}
+            usageStats={state.deviceInsights?.usageStats}
+            songsData={state.deviceInsights?.songsData}
+            onSyncInsights={onSyncInsights}
+          />
+
+          <div className="space-y-3 border-t border-line-subtle pt-4">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <BatteryCharging className="h-4 w-4 text-accent" />
+                <div>
+                  <div className="font-medium text-ink">晚间充电触发提醒</div>
+                  <div className="text-[11px] text-ink-muted">睡前插电且未播报时弹出邀请</div>
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={chargeEnabled}
+                onClick={handleToggleChargeInvite}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
+                  chargeEnabled
+                    ? 'border-accent bg-accent'
+                    : 'border-line-strong bg-card-elevated'
+                }`}
+                aria-label="晚间充电触发提醒"
+              >
+                <span
+                  className={`pointer-events-none block h-4 w-4 rounded-full shadow-sm transition-transform duration-200 ${
+                    chargeEnabled
+                      ? 'translate-x-[22px] bg-accent-ink'
+                      : 'translate-x-[3px] bg-ink-secondary'
+                  }`}
+                />
+              </button>
+            </div>
+
+            {nativeAvailable && chargeEnabled && chargeMediaGranted === false && (
+              <div className="flex items-center justify-between gap-2 rounded-xl bg-card-elevated/60 px-3 py-2 text-[11px] text-ink-secondary">
+                <span>需先开启「通知使用权」</span>
+                <button
+                  type="button"
+                  onClick={() => openMediaSettings()}
+                  className="theme-btn-primary shrink-0 px-2.5 py-1 text-[11px]"
+                >
+                  去开启
+                </button>
+              </div>
+            )}
+
+            <div className="rounded-xl bg-bg/50 px-3 py-2 text-[11px] text-ink-secondary">
+              <div className="meta-label mb-0.5 text-[9px] text-accent">
+                {isPrts ? '[终端接入外部供电]' : '晚间简报'}
+              </div>
+              <div>
+                {isPrts
+                  ? `${state.userName?.trim() || '博士'}，是否立即启动今日夜间简报？`
+                  : '已接通电源，要听今晚的总结吗？'}
+              </div>
+            </div>
+
+            {chargeMsg && (
+              <div
+                className={`rounded-lg px-2.5 py-1.5 text-[11px] ${
+                  chargeMsg.type === 'err'
+                    ? 'bg-danger/10 text-danger'
+                    : 'bg-card-elevated text-ink-secondary'
+                }`}
+              >
+                {chargeMsg.msg}
+              </div>
+            )}
+          </div>
+        </div>
+      </SideDrawer>
+
+      {/* 8. Data Management */}
+      <SideDrawer
+        open={activePanel === 'data'}
+        onClose={() => setActivePanel(null)}
+        title="数据备份与管理"
+        subtitle={isPrts ? 'DATA' : undefined}
+      >
+        <div className="space-y-3 text-xs">
           <button
             type="button"
-            onClick={onOpenAnniversaries}
+            onClick={handleExportMarkdown}
             className="theme-btn-ghost flex w-full items-center justify-between px-3.5 py-2.5 text-xs"
           >
-            <span>管理自定义纪念日（{(state.anniversaries || []).length}）</span>
-            <CalendarHeart className="h-3.5 w-3.5 text-accent" />
-          </button>
-          <button
-            type="button"
-            onClick={onRestartOnboarding}
-            className="theme-btn-ghost flex w-full items-center justify-between px-3.5 py-2.5 text-xs"
-          >
-            <span>重新打开首次使用向导</span>
-            <RotateCcw className="h-3.5 w-3.5 text-ink-muted" />
+            <span className="inline-flex items-center gap-2">
+              <FileText className="h-3.5 w-3.5 text-accent" />
+              导出日记（Markdown）
+            </span>
+            <Download className="h-3.5 w-3.5 text-ink-muted" />
           </button>
 
-          {!confirmClear ? (
+          <div className="space-y-2.5 rounded-xl bg-card-elevated/45 p-3">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={handleExportJsonBackup}
+                className="theme-btn-ghost flex items-center justify-center gap-1.5 bg-card py-2 text-xs"
+              >
+                <Download className="h-3.5 w-3.5 text-accent" />
+                导出备份
+              </button>
+              <button
+                type="button"
+                onClick={() => backupFileInputRef.current?.click()}
+                className="theme-btn-ghost flex items-center justify-center gap-1.5 bg-card py-2 text-xs"
+              >
+                <Upload className="h-3.5 w-3.5 text-accent" />
+                导入恢复
+              </button>
+            </div>
+            <input
+              ref={backupFileInputRef}
+              type="file"
+              accept=".json,application/json"
+              onChange={handlePickBackupFile}
+              className="hidden"
+            />
+            <label className="flex cursor-pointer items-center gap-2 px-1 text-[11px] text-ink-secondary">
+              <input
+                type="checkbox"
+                checked={includeKeysInBackup}
+                onChange={(e) => setIncludeKeysInBackup(e.target.checked)}
+                className="h-3.5 w-3.5 accent-[#22BBFF]"
+              />
+              <span>备份包含 API Key（默认脱敏）</span>
+            </label>
+          </div>
+
+          {dataFeedback && (
+            <div
+              className={`rounded-lg px-3 py-2 text-xs ${
+                dataFeedback.type === 'ok'
+                  ? 'bg-ok/10 text-ok'
+                  : 'bg-danger/10 text-danger'
+              }`}
+            >
+              {dataFeedback.msg}
+            </div>
+          )}
+
+          <div className="space-y-2 border-t border-line-subtle pt-3">
+            <button
+              type="button"
+              onClick={() => {
+                setActivePanel(null);
+                onRestartOnboarding();
+              }}
+              className="theme-btn-ghost flex w-full items-center justify-between px-3.5 py-2.5 text-xs"
+            >
+              <span>重新打开首次引导</span>
+              <RotateCcw className="h-3.5 w-3.5 text-ink-muted" />
+            </button>
+
             <button
               type="button"
               onClick={() => setConfirmClear(true)}
-              className="flex w-full items-center justify-between px-3.5 py-2.5 text-xs text-danger/80 hover:text-danger"
+              className="flex w-full items-center justify-between px-3.5 py-2.5 text-xs text-danger/85 hover:text-danger"
             >
               <span>清空所有本地数据</span>
               <Trash2 className="h-3.5 w-3.5" />
             </button>
-          ) : null}
+          </div>
         </div>
-      </section>
+      </SideDrawer>
 
       {/* Restore Backup Preview SideDrawer */}
       <SideDrawer
         open={Boolean(restorePreview)}
         onClose={() => setRestorePreview(null)}
-        title="确认恢复备份数据"
-        subtitle={isPrts ? 'RESTORE // 数据恢复' : '恢复'}
+        title="确认恢复备份"
+        subtitle={isPrts ? 'RESTORE' : undefined}
       >
         {restorePreview && (
           <div className="space-y-4 text-xs">
             <p className="leading-relaxed text-ink-secondary">
-              导入后将覆盖当前本地数据（日记、日程、纪念日、自定义风格包与设置）。建议先导出一份当前备份。
+              导入后将覆盖当前本地数据，建议先导出一份当前备份。
             </p>
             <div className="space-y-2 rounded-2xl bg-card-elevated p-3.5">
               <div className="flex justify-between">
@@ -1435,27 +1510,27 @@ export function SettingsView({
                 <span className="metric-num text-ink">{restorePreview.stats.schedules} 条</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-ink-muted">自定义纪念日</span>
+                <span className="text-ink-muted">纪念日</span>
                 <span className="metric-num text-ink">{restorePreview.stats.anniversaries} 个</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-ink-muted">自定义语言风格</span>
+                <span className="text-ink-muted">自定义风格</span>
                 <span className="metric-num text-ink">{restorePreview.stats.customPersonas} 套</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-ink-muted">历史播报记录</span>
+                <span className="text-ink-muted">播报记录</span>
                 <span className="metric-num text-ink">{restorePreview.stats.broadcasts} 条</span>
               </div>
               {restorePreview.stats.capsules > 0 && (
                 <div className="flex justify-between">
-                  <span className="text-ink-muted">语音时光胶囊记录</span>
-                  <span className="metric-num text-ink">{restorePreview.stats.capsules} 个（音频仅留本机）</span>
+                  <span className="text-ink-muted">时光胶囊</span>
+                  <span className="metric-num text-ink">{restorePreview.stats.capsules} 个</span>
                 </div>
               )}
               <div className="flex justify-between border-t border-line-subtle pt-2">
                 <span className="text-ink-muted">包含 API Key</span>
                 <span className={restorePreview.stats.hasApiKeys ? 'text-accent' : 'text-ink-secondary'}>
-                  {restorePreview.stats.hasApiKeys ? '是' : '否（保持为空）'}
+                  {restorePreview.stats.hasApiKeys ? '是' : '否'}
                 </span>
               </div>
             </div>
@@ -1477,50 +1552,7 @@ export function SettingsView({
         )}
       </SideDrawer>
 
-      {/* Manual & About Entries at Bottom of Settings */}
-      <section className="surface-card divide-y divide-line-subtle px-4">
-        <button
-          type="button"
-          onClick={() => setManualOpen(true)}
-          className="flex w-full items-center justify-between py-4 text-left"
-        >
-          <div className="flex items-center gap-2.5">
-            <BookOpen className="h-4 w-4 text-accent" />
-            <div>
-              <div className="text-xs font-medium text-ink">
-                {isPrts ? 'MANUAL // 应用说明书' : '应用说明书'}
-              </div>
-              <div className="text-[11px] text-ink-muted">
-                功能指南 · 权限说明 · 常见问题（内置离线可阅）
-              </div>
-            </div>
-          </div>
-          <span className="meta-label text-xs text-accent">→</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setUnlockToast(false);
-            setAboutOpen(true);
-          }}
-          className="flex w-full items-center justify-between py-4 text-left"
-        >
-          <div className="flex items-center gap-2.5">
-            <Info className="h-4 w-4 text-accent" />
-            <div>
-              <div className="text-xs font-medium text-ink">
-                {isPrts ? 'ABOUT // 关于本软件' : '关于本软件'}
-              </div>
-              <div className="text-[11px] text-ink-muted">
-                作者信息 · 联系方式{state.easterEggUnlocked ? ' · 已解锁彩蛋音乐' : ''}
-              </div>
-            </div>
-          </div>
-          <span className="meta-label text-xs text-accent">→</span>
-        </button>
-      </section>
-
+      {/* Manual Drawer */}
       <ManualDrawer
         open={manualOpen}
         onClose={() => setManualOpen(false)}
@@ -1532,7 +1564,7 @@ export function SettingsView({
         open={aboutOpen}
         onClose={handleCloseAbout}
         title="关于本软件"
-        subtitle={isPrts ? 'ABOUT // RHODES ISLAND' : '关于'}
+        subtitle={isPrts ? 'ABOUT' : undefined}
       >
         <div className="space-y-5 text-xs">
           <div className="flex flex-col items-center gap-2.5 rounded-2xl bg-card-elevated/60 px-4 py-5 text-center">
@@ -1572,7 +1604,6 @@ export function SettingsView({
             </p>
           </div>
 
-          {/* Easter Egg Music Player Button */}
           <div className="space-y-3 border-t border-line-subtle pt-4">
             <button
               type="button"
@@ -1596,26 +1627,23 @@ export function SettingsView({
               <div className="animate-soft-in flex items-start gap-2 rounded-xl bg-accent-soft px-3.5 py-3 text-xs leading-relaxed text-accent">
                 <Sparkles className="mt-0.5 h-4 w-4 shrink-0" />
                 <div>
-                  <div className="font-medium">解锁了新的音乐,罗德岛伴你前行</div>
+                  <div className="font-medium">解锁了新的音乐：罗德岛伴你前行</div>
                   <div className="mt-0.5 text-[11px] text-ink-secondary">
-                    已永久收录至「播报 → 环境音」选项中，可随时伴随播报播放。
+                    已收录至播报页助眠环境音。
                   </div>
                 </div>
               </div>
             )}
-
-            <p className="text-center text-[10px] text-ink-muted">
-              退出关于界面后将自动停止预览播放
-            </p>
           </div>
         </div>
       </SideDrawer>
 
+      {/* Confirm Clear All Data SideDrawer */}
       <SideDrawer
         open={confirmClear}
         onClose={() => setConfirmClear(false)}
         title="清空所有本地数据"
-        subtitle={isPrts ? 'WARNING // 警告' : '确认'}
+        subtitle={isPrts ? 'WARNING' : undefined}
       >
         <div className="space-y-4 text-xs">
           <p className="leading-relaxed text-ink-secondary">
@@ -1625,6 +1653,7 @@ export function SettingsView({
             type="button"
             onClick={() => {
               setConfirmClear(false);
+              setActivePanel(null);
               onResetAll();
             }}
             className="w-full rounded-xl bg-danger py-2.5 font-medium text-white"
@@ -1640,10 +1669,6 @@ export function SettingsView({
           </button>
         </div>
       </SideDrawer>
-
-      <p className="pb-2 text-center text-[11px] text-ink-muted">
-        v1.0 · 本地优先存储（localStorage + IndexedDB）
-      </p>
     </div>
   );
 }

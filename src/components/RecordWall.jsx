@@ -105,7 +105,7 @@ export function RecordWall({ theme, entries, onSelectEntry }) {
   const todayKey = getTodayKey();
   const [selectedDate, setSelectedDate] = useState(null);
 
-  const days = useMemo(() => getRecentDays(35), []);
+  const days = useMemo(() => getRecentDays(35), [todayKey]);
   const litCount = useMemo(
     () => days.filter((d) => Boolean(entries?.[d.dateKey])).length,
     [days, entries]
@@ -149,44 +149,46 @@ export function RecordWall({ theme, entries, onSelectEntry }) {
 
         {/* PRTS Rhodes Island Deck Grid OR Minimal Heatmap */}
         {isPrts ? (
-          <div className="space-y-2.5">
-            {DECK_GROUPS.map((group, gIdx) => {
-              const slice = days.slice(gIdx * 7, (gIdx + 1) * 7);
-              return (
-                <div key={group.label} className="space-y-1">
-                  <div className="flex items-center justify-between text-[9px] text-ink-muted">
-                    <span className="meta-label tracking-wider">{group.label}</span>
-                    <span className="metric-num">
-                      {slice.filter((d) => Boolean(entries?.[d.dateKey])).length}/7
-                    </span>
+          <div className="space-y-3">
+            <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 md:gap-4">
+              {DECK_GROUPS.map((group, gIdx) => {
+                const slice = days.slice(gIdx * 7, (gIdx + 1) * 7);
+                return (
+                  <div key={group.label} className="space-y-1">
+                    <div className="flex items-center justify-between text-[9px] text-ink-muted">
+                      <span className="meta-label tracking-wider">{group.label}</span>
+                      <span className="metric-num">
+                        {slice.filter((d) => Boolean(entries?.[d.dateKey])).length}/7
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-7 gap-1.5 rounded-xl bg-bg/60 p-1.5">
+                      {slice.map((day) => {
+                        const entry = entries?.[day.dateKey];
+                        const style = getPrtsDormStyle(entry);
+                        const isToday = day.dateKey === todayKey;
+                        return (
+                          <button
+                            key={day.dateKey}
+                            type="button"
+                            onClick={() => setSelectedDate(day.dateKey)}
+                            style={style.style}
+                            className={`relative flex aspect-square flex-col items-center justify-center rounded-lg transition-transform active:scale-95 ${style.className} ${
+                              isToday ? 'ring-1 ring-white/75' : ''
+                            }`}
+                            aria-label={`${day.dateKey} ${entry ? '已点亮' : '未记录'}`}
+                          >
+                            <span className="metric-num text-[10px] leading-none">{day.dayNum}</span>
+                            {style.lit && (
+                              <span className="mt-1 h-1 w-3 rounded-full bg-current opacity-80" />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                  <div className="grid grid-cols-7 gap-1.5 rounded-xl bg-bg/60 p-1.5">
-                    {slice.map((day) => {
-                      const entry = entries?.[day.dateKey];
-                      const style = getPrtsDormStyle(entry);
-                      const isToday = day.dateKey === todayKey;
-                      return (
-                        <button
-                          key={day.dateKey}
-                          type="button"
-                          onClick={() => setSelectedDate(day.dateKey)}
-                          style={style.style}
-                          className={`relative flex aspect-square flex-col items-center justify-center rounded-lg transition-transform active:scale-95 ${style.className} ${
-                            isToday ? 'ring-1 ring-white/75' : ''
-                          }`}
-                          aria-label={`${day.dateKey} ${entry ? '已点亮' : '未记录'}`}
-                        >
-                          <span className="metric-num text-[10px] leading-none">{day.dayNum}</span>
-                          {style.lit && (
-                            <span className="mt-1 h-1 w-3 rounded-full bg-current opacity-80" />
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
 
             {/* Subtle legend */}
             <div className="flex items-center justify-end gap-3 pt-1 text-[10px] text-ink-muted">
@@ -209,7 +211,7 @@ export function RecordWall({ theme, entries, onSelectEntry }) {
             </div>
           </div>
         ) : (
-          <div className="space-y-3">
+          <div className="mx-auto max-w-[440px] space-y-3">
             <div className="grid grid-cols-7 gap-2">
               {days.map((day) => {
                 const entry = entries?.[day.dateKey];

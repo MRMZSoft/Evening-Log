@@ -8,10 +8,8 @@ export function TodayTasksPrompt({ theme, tasks = [], onToggleComplete, onGoSche
   return (
     <section className="surface-card space-y-2.5 p-4">
       <div className="flex items-center justify-between gap-2">
-        <div className="meta-label text-[10px] text-accent">
-          {isPrts
-            ? `PENDING OPS // 今日待核对 (${tasks.length})`
-            : `今日还有 ${tasks.length} 项日程未勾选`}
+        <div className="text-[11px] font-medium text-accent">
+          {isPrts ? `今日待办 (${tasks.length})` : `今日未完成 · ${tasks.length}`}
         </div>
         {onGoSchedule && (
           <button

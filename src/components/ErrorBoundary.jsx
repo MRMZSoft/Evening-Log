@@ -35,8 +35,8 @@ export class ErrorBoundary extends React.Component {
     const message = this.state.error?.message || String(this.state.error || '未知运行错误');
 
     return (
-      <div className="app-shell flex min-h-[100dvh] flex-col items-center justify-center px-5 py-10">
-        <div className="surface-card w-full space-y-4 p-5 text-xs">
+      <div className="flex min-h-[100dvh] w-full items-center justify-center px-5 py-10">
+        <div className="surface-card w-full max-w-[460px] space-y-4 p-5 text-xs md:p-6">
           <div className="flex items-start gap-3">
             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-danger" />
             <div className="space-y-1">
