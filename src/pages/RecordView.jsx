@@ -17,24 +17,24 @@ import {
   Tag,
   X,
 } from 'lucide-react';
-import { TodayTasksPrompt } from './TodayTasksPrompt';
-import { DailyQuoteCard } from './DailyQuoteCard';
-import { Collapsible } from './Collapsible';
-import { formatMinutesCompact, formatMinutesDisplay } from '../services/deviceInsights';
-import { hapticSliderTick } from '../utils/haptics';
+import { TodayTasksPrompt } from '@/components/features/TodayTasksPrompt';
+import { DailyQuoteCard } from '@/components/features/DailyQuoteCard';
+import { Collapsible } from '@/components/ui/Collapsible';
+import { formatMinutesCompact, formatMinutesDisplay } from '@/services/deviceInsights';
+import { hapticSliderTick } from '@/utils/haptics';
 import {
   formatDateDisplay,
   formatTimeShort,
   getStatusLabel,
   getTimeGreeting,
   getTodayKey,
-} from '../utils/date';
+} from '@/utils/date';
 import {
   formatOffsetLabel,
   getNearestAnniversary,
   getTodayLunarLabel,
   getUpcomingCalendarEvents,
-} from '../utils/calendarEvents';
+} from '@/utils/calendarEvents';
 
 export function RecordView({
   theme,

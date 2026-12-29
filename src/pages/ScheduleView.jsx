@@ -9,7 +9,7 @@ import {
   Star,
   Trash2,
 } from 'lucide-react';
-import { SideDrawer } from './SideDrawer';
+import { SideDrawer } from '@/components/ui/SideDrawer';
 import {
   addDaysToDate,
   diffDateKeys,
@@ -17,8 +17,8 @@ import {
   formatOffsetLabel,
   getNextLunarYearForMonthDay,
   getUpcomingCalendarEvents,
-} from '../utils/calendarEvents';
-import { formatDateDisplay } from '../utils/date';
+} from '@/utils/calendarEvents';
+import { formatDateDisplay } from '@/utils/date';
 
 const LUNAR_MONTHS = [
   '正月', '二月', '三月', '四月', '五月', '六月',

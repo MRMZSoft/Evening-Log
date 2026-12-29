@@ -51,10 +51,10 @@ import { useSpeech } from '../hooks/useSpeech';
 import { useFlipToMute } from '../hooks/useFlipToMute';
 import { useMediaSession } from '../hooks/useMediaSession';
 import { hapticFlipMute, hapticTap } from '../utils/haptics';
-import { Avatar } from './Avatar';
-import { Collapsible } from './Collapsible';
-import { TodayTasksPrompt } from './TodayTasksPrompt';
-import { formatDateDisplay, formatTimeShort, getTodayKey } from '../utils/date';
+import { Avatar } from '@/components/ui/Avatar';
+import { Collapsible } from '@/components/ui/Collapsible';
+import { TodayTasksPrompt } from '@/components/features/TodayTasksPrompt';
+import { formatDateDisplay, formatTimeShort, getTodayKey } from '@/utils/date';
 
 const SPEED_PRESETS = [0.75, 0.9, 1.0, 1.15, 1.35];
 

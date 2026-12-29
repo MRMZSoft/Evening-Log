@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { Download } from 'lucide-react';
-import { SideDrawer } from './SideDrawer';
-import manualRaw from '../../应用说明书.md?raw';
+import { SideDrawer } from '@/components/ui/SideDrawer';
+import manualRaw from '../../../docs/MANUAL.md?raw';
 
 function renderInline(text) {
   const parts = [];

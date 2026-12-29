@@ -1,13 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, BookOpen, CalendarClock, Download, PenLine, Radio, Settings } from 'lucide-react';
-import { ThemeToggle } from './components/ThemeToggle';
-import { RhodesMark } from './components/RhodesMark';
-import { OnboardingWizard } from './components/OnboardingWizard';
-import { RecordView } from './components/RecordView';
-import { BroadcastView } from './components/BroadcastView';
-import { ScheduleView } from './components/ScheduleView';
-import { HistoryView } from './components/HistoryView';
-import { SettingsView } from './components/SettingsView';
+import { ThemeToggle } from '@/components/ui/ThemeToggle';
+import { RhodesMark } from '@/components/ui/RhodesMark';
+import { OnboardingWizard } from '@/pages/OnboardingWizard';
+import { RecordView } from '@/pages/RecordView';
+import { BroadcastView } from '@/pages/BroadcastView';
+import { ScheduleView } from '@/pages/ScheduleView';
+import { HistoryView } from '@/pages/HistoryView';
+import { SettingsView } from '@/pages/SettingsView';
 import { DEFAULT_BODY_TAGS } from './data/presets';
 import { getTodayKey } from './utils/date';
 import { buildScheduleContext } from './utils/calendarEvents';
@@ -17,7 +17,7 @@ import {
   cancelMorningNotification,
   scheduleTomorrowMorningNotification,
 } from './services/morningNotification';
-import { CapsuleDrawer } from './components/CapsuleDrawer';
+import { CapsuleDrawer } from '@/components/features/CapsuleDrawer';
 import { fetchWeather, isWeatherCacheFresh } from './services/weatherApi';
 import { generateAutoDiaryWithApi } from './services/broadcastApi';
 import { buildAutoDiaryFacts, generateLocalAutoDiary } from './utils/autoDiary';

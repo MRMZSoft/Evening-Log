@@ -15,11 +15,11 @@ import {
   Terminal,
   XCircle,
 } from 'lucide-react';
-import { testApiConnection } from '../services/broadcastApi';
-import { DeviceInsightsPanel } from './DeviceInsightsPanel';
-import { RhodesMark } from './RhodesMark';
-import { useBackHandler } from '../hooks/useBackHandler';
-import { BACK_PRIORITY } from '../utils/backNavigation';
+import { testApiConnection } from '@/services/broadcastApi';
+import { DeviceInsightsPanel } from '@/components/features/DeviceInsightsPanel';
+import { RhodesMark } from '@/components/ui/RhodesMark';
+import { useBackHandler } from '@/hooks/useBackHandler';
+import { BACK_PRIORITY } from '@/utils/backNavigation';
 
 const STEPS = [
   { id: 1, label: '01', title: '外观与称呼', desc: '主题风格与称呼偏好' },

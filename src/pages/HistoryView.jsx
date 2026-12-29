@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { BookOpen, Footprints, Grid, List, MoonStar, Trash2 } from 'lucide-react';
-import { RecordWall } from './RecordWall';
-import { SideDrawer } from './SideDrawer';
-import { formatDateDisplay, formatTimeShort } from '../utils/date';
+import { RecordWall } from '@/components/features/RecordWall';
+import { SideDrawer } from '@/components/ui/SideDrawer';
+import { formatDateDisplay, formatTimeShort } from '@/utils/date';
 
 export function HistoryView({ theme, entries, onSelectEntry, onDeleteEntry }) {
   const isPrts = theme === 'prts';

@@ -1,8 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { Footprints, MoonStar, Sparkles } from 'lucide-react';
-import { SideDrawer } from './SideDrawer';
-import { formatDateDisplay, getTodayKey } from '../utils/date';
-import { buildLocalSummary, extractLocalKeywords } from '../utils/memory';
+import { SideDrawer } from '@/components/ui/SideDrawer';
+import { formatDateDisplay, getTodayKey } from '@/utils/date';
+import { buildLocalSummary, extractLocalKeywords } from '@/utils/memory';
 
 const DECK_GROUPS = [
   { label: 'B1 · 控制中枢 / CONTROL', count: 7 },

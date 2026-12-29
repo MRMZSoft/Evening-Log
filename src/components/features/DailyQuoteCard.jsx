@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Check, Copy, RefreshCw } from 'lucide-react';
-import { pickLocalQuote, resolveQuote } from '../services/quoteService';
-import { getTodayKey } from '../utils/date';
-import { hapticTap } from '../utils/haptics';
-import { QUOTE_CACHE_KEY } from '../utils/storage';
+import { pickLocalQuote, resolveQuote } from '@/services/quoteService';
+import { getTodayKey } from '@/utils/date';
+import { hapticTap } from '@/utils/haptics';
+import { QUOTE_CACHE_KEY } from '@/utils/storage';
 
 function readCachedQuote(theme, mode) {
   try {

@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
-import { useBackHandler } from '../hooks/useBackHandler';
-import { BACK_PRIORITY, isTopBackHandler } from '../utils/backNavigation';
+import { useBackHandler } from '@/hooks/useBackHandler';
+import { BACK_PRIORITY, isTopBackHandler } from '@/utils/backNavigation';
 
 let openDrawerCount = 0;
 let savedBodyOverflow = '';

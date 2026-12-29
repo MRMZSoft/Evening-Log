@@ -11,8 +11,8 @@ import {
   Square,
   Trash2,
 } from 'lucide-react';
-import { SideDrawer } from './SideDrawer';
-import { isRecordingSupported, useVoiceRecorder } from '../hooks/useVoiceRecorder';
+import { SideDrawer } from '@/components/ui/SideDrawer';
+import { isRecordingSupported, useVoiceRecorder } from '@/hooks/useVoiceRecorder';
 import {
   addMonthsToKey,
   daysUntilUnlock,
@@ -20,10 +20,10 @@ import {
   formatCapsuleDuration,
   getCapsuleAudio,
   saveCapsuleAudio,
-} from '../utils/capsuleStore';
-import { addDaysToDate, formatDateKeyFromDate } from '../utils/calendarEvents';
-import { getTodayKey } from '../utils/date';
-import { hapticTap, vibrateSafe } from '../utils/haptics';
+} from '@/utils/capsuleStore';
+import { addDaysToDate, formatDateKeyFromDate } from '@/utils/calendarEvents';
+import { getTodayKey } from '@/utils/date';
+import { hapticTap, vibrateSafe } from '@/utils/haptics';
 
 const UNLOCK_PRESETS = [
   { label: '1 个月后', months: 1 },

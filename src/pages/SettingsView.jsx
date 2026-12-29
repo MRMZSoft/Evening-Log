@@ -1,77 +1,58 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   BatteryCharging,
   Bell,
   BookOpen,
   CalendarHeart,
-  CheckCircle2,
   ChevronRight,
   CloudRain,
   Database,
-  Download,
   Eye,
   EyeOff,
-  FileText,
-  Heart,
   Info,
   KeyRound,
   Loader2,
   Moon,
-  Music,
   Palette,
-  Pause,
-  Play,
   Quote,
   RefreshCw,
-  RotateCcw,
   Send,
   Smartphone,
-  Sparkles,
   Terminal,
-  Trash2,
-  Upload,
   UserRound,
   Volume2,
-  XCircle,
 } from 'lucide-react';
-import { PersonaManager } from './PersonaManager';
-import { SideDrawer } from './SideDrawer';
-import { ManualDrawer } from './ManualDrawer';
-import { RhodesMark } from './RhodesMark';
-import { DeviceInsightsPanel } from './DeviceInsightsPanel';
+import { SideDrawer } from '@/components/ui/SideDrawer';
+import { PersonaManager } from '@/components/features/PersonaManager';
+import { ManualDrawer } from '@/components/features/ManualDrawer';
+import { DeviceInsightsPanel } from '@/components/features/DeviceInsightsPanel';
+import { AboutDrawer } from '@/components/settings/AboutDrawer';
+import { ApiSettingsDrawer } from '@/components/settings/ApiSettingsDrawer';
+import { DataManageDrawer } from '@/components/settings/DataManageDrawer';
+import { QuoteSettingsDrawer } from '@/components/settings/QuoteSettingsDrawer';
+import { APP_VERSION } from '@/constants/appInfo';
 import {
   checkMediaPermission,
   isDeviceInsightsAvailable,
   openMediaSettings,
-} from '../services/deviceInsights';
-import { TTS_PROVIDER_PRESETS } from '../data/presets';
-import { testApiConnection } from '../services/broadcastApi';
-import { fetchWeather } from '../services/weatherApi';
-import { synthesizeCloudTts } from '../services/ttsService';
-import {
-  clearAudioCache,
-  formatBytes,
-  getAudioCacheStats,
-} from '../utils/audioCache';
-import { useSpeech } from '../hooks/useSpeech';
+} from '@/services/deviceInsights';
+import { TTS_PROVIDER_PRESETS } from '@/data/presets';
+import { fetchWeather } from '@/services/weatherApi';
+import { synthesizeCloudTts } from '@/services/ttsService';
+import { clearAudioCache, formatBytes, getAudioCacheStats } from '@/utils/audioCache';
+import { useSpeech } from '@/hooks/useSpeech';
 import {
   isIosOrientationPermissionRequired,
   isOrientationSupported,
   requestOrientationPermission,
-} from '../hooks/useFlipToMute';
-import {
-  exportEntriesToMarkdown,
-  exportFullBackupJson,
-  parseBackupJson,
-} from '../utils/exportData';
+} from '@/hooks/useFlipToMute';
 import {
   buildMorningNotificationContent,
   cancelMorningNotification,
   isNativeNotificationSupported,
   requestMorningNotificationPermission,
   sendTestMorningNotification,
-} from '../services/morningNotification';
-import rhodesBgmUrl from '../assets/audio/rhodes-easter-egg.mp3';
+} from '@/services/morningNotification';
 
 function SettingsRow({ icon: Icon, label, value, valueClass = 'text-ink-muted', onClick }) {
   return (
@@ -134,12 +115,7 @@ export function SettingsView({
   const [activePanel, setActivePanel] = useState(null);
   const [manualOpen, setManualOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
-
-  const [showKey, setShowKey] = useState(false);
   const [showTtsKey, setShowTtsKey] = useState(false);
-  const [testing, setTesting] = useState(false);
-  const [testResult, setTestResult] = useState(null);
-  const [confirmClear, setConfirmClear] = useState(false);
 
   // Flip-to-mute permission status (for iOS Safari)
   const [orientationMsg, setOrientationMsg] = useState('');
@@ -163,82 +139,6 @@ export function SettingsView({
     onChangeFlipToMute?.(next);
   };
 
-  // Data Management (Markdown export + JSON backup/restore)
-  const [includeKeysInBackup, setIncludeKeysInBackup] = useState(false);
-  const [dataFeedback, setDataFeedback] = useState(null);
-  const [restorePreview, setRestorePreview] = useState(null);
-  const backupFileInputRef = useRef(null);
-
-  const handleExportMarkdown = () => {
-    const count = exportEntriesToMarkdown(state.entries, state.userName);
-    setDataFeedback({
-      type: 'ok',
-      msg: count > 0 ? `已导出 ${count} 篇日记 (.md)` : '暂无日记，已生成空模板',
-    });
-  };
-
-  const handleExportJsonBackup = () => {
-    exportFullBackupJson(state, { includeApiKeys: includeKeysInBackup });
-    setDataFeedback({
-      type: 'ok',
-      msg: includeKeysInBackup ? '已导出完整备份（含 API Key）' : '已导出完整备份（已脱敏 Key）',
-    });
-  };
-
-  const handlePickBackupFile = async (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    setDataFeedback(null);
-    try {
-      const text = await file.text();
-      const preview = parseBackupJson(text);
-      setRestorePreview(preview);
-    } catch (err) {
-      setDataFeedback({
-        type: 'err',
-        msg: `解析失败：${err?.message || '请确认选择了有效的 JSON 备份文件'}`,
-      });
-    }
-  };
-
-  const handleConfirmRestore = () => {
-    if (!restorePreview?.normalized) return;
-    onRestoreBackup?.(restorePreview.normalized);
-    const { entries, schedules, anniversaries, customPersonas } = restorePreview.stats;
-    setRestorePreview(null);
-    setDataFeedback({
-      type: 'ok',
-      msg: `已恢复 ${entries} 篇日记、${schedules} 条日程、${anniversaries} 个纪念日、${customPersonas} 套风格`,
-    });
-  };
-
-  // Daily Quote custom input
-  const [newQuoteText, setNewQuoteText] = useState('');
-  const [newQuoteFrom, setNewQuoteFrom] = useState('');
-
-  const handleAddCustomQuote = (e) => {
-    e.preventDefault();
-    const clean = newQuoteText.trim();
-    if (!clean) return;
-    const nextList = [
-      {
-        id: `q_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
-        text: clean,
-        from: newQuoteFrom.trim(),
-      },
-      ...(state.quoteConfig?.customQuotes || []),
-    ];
-    onChangeQuoteConfig?.({ customQuotes: nextList });
-    setNewQuoteText('');
-    setNewQuoteFrom('');
-  };
-
-  const handleDeleteCustomQuote = (id) => {
-    const nextList = (state.quoteConfig?.customQuotes || []).filter((q) => q.id !== id);
-    onChangeQuoteConfig?.({ customQuotes: nextList });
-  };
-
   // Morning weather push notification state
   const [pushFeedback, setPushFeedback] = useState(null);
   const [pushTesting, setPushTesting] = useState(false);
@@ -253,13 +153,7 @@ export function SettingsView({
         persona: activePersona,
         userName: state.userName,
       }),
-    [
-      state.weatherConfig?.cached,
-      state.schedules,
-      state.theme,
-      activePersona,
-      state.userName,
-    ]
+    [state.weatherConfig?.cached, state.schedules, state.theme, activePersona, state.userName]
   );
 
   const handleToggleMorningPush = async () => {
@@ -372,59 +266,6 @@ export function SettingsView({
     onChangeChargeInviteConfig?.({ enabled: next });
   };
 
-  // About Easter egg drawer & preview audio
-  const [aboutPlaying, setAboutPlaying] = useState(false);
-  const [unlockToast, setUnlockToast] = useState(false);
-  const aboutAudioRef = useRef(null);
-
-  const stopAboutAudio = () => {
-    if (aboutAudioRef.current) {
-      aboutAudioRef.current.pause();
-      aboutAudioRef.current.currentTime = 0;
-    }
-    setAboutPlaying(false);
-  };
-
-  const handleCloseAbout = () => {
-    stopAboutAudio();
-    setAboutOpen(false);
-  };
-
-  const handleToggleAboutAudio = () => {
-    if (!aboutAudioRef.current) {
-      const audio = new Audio(rhodesBgmUrl);
-      audio.loop = true;
-      audio.volume = 0.65;
-      audio.onended = () => setAboutPlaying(false);
-      aboutAudioRef.current = audio;
-    }
-
-    if (aboutPlaying) {
-      aboutAudioRef.current.pause();
-      setAboutPlaying(false);
-      return;
-    }
-
-    onPauseAmbientForAbout?.();
-    aboutAudioRef.current.play().catch(() => {});
-    setAboutPlaying(true);
-
-    if (!state.easterEggUnlocked) {
-      onUnlockEasterEgg?.();
-    }
-    setUnlockToast(true);
-  };
-
-  useEffect(() => {
-    return () => {
-      if (aboutAudioRef.current) {
-        aboutAudioRef.current.pause();
-        aboutAudioRef.current.src = '';
-        aboutAudioRef.current = null;
-      }
-    };
-  }, []);
-
   // Weather state
   const [weatherTesting, setWeatherTesting] = useState(false);
   const [weatherResult, setWeatherResult] = useState(null);
@@ -438,14 +279,6 @@ export function SettingsView({
   useEffect(() => {
     getAudioCacheStats().then(setCacheStats);
   }, [state.broadcasts.length, activePanel]);
-
-  const handleTest = async () => {
-    setTesting(true);
-    setTestResult(null);
-    const res = await testApiConnection(state.apiConfig);
-    setTestResult(res);
-    setTesting(false);
-  };
 
   const handleTestWeather = async () => {
     setWeatherTesting(true);
@@ -497,9 +330,7 @@ export function SettingsView({
     setCacheStats({ count: 0, totalBytes: 0 });
   };
 
-  const activeTtsPreset =
-    TTS_PROVIDER_PRESETS[state.ttsConfig?.provider || 'openai-compat'];
-
+  const activeTtsPreset = TTS_PROVIDER_PRESETS[state.ttsConfig?.provider || 'openai-compat'];
   const entryCount = Object.keys(state.entries || {}).length;
   const hasApiKey = Boolean(state.apiConfig.apiKey?.trim());
   const weatherSummary = state.weatherConfig?.cached
@@ -620,11 +451,8 @@ export function SettingsView({
               <SettingsRow
                 icon={Info}
                 label="关于本软件"
-                value={state.easterEggUnlocked ? 'v1.0 · ✨' : 'v1.0'}
-                onClick={() => {
-                  setUnlockToast(false);
-                  setAboutOpen(true);
-                }}
+                value={state.easterEggUnlocked ? `v${APP_VERSION} · ✨` : `v${APP_VERSION}`}
+                onClick={() => setAboutOpen(true)}
               />
             </div>
           </section>
@@ -632,7 +460,7 @@ export function SettingsView({
       </div>
 
       <p className="pb-2 text-center text-[0.6875rem] text-ink-muted">
-        v1.0 · 本机存储（localStorage + IndexedDB）
+        v{APP_VERSION} · 本机存储（localStorage + IndexedDB）
       </p>
 
       {/* ==================== Sub-page SideDrawers ==================== */}
@@ -721,201 +549,22 @@ export function SettingsView({
       </SideDrawer>
 
       {/* 3. Daily Quote & Custom Quotes */}
-      <SideDrawer
+      <QuoteSettingsDrawer
         open={activePanel === 'quote'}
         onClose={() => setActivePanel(null)}
-        title="每日一言"
-        subtitle={isPrts ? 'QUOTES' : undefined}
-      >
-        <div className="space-y-4 text-xs">
-          <div className="space-y-2">
-            <div className="text-[0.6875rem] text-ink-secondary">语录来源</div>
-            <div className="grid grid-cols-3 gap-1.5">
-              {[
-                { id: 'auto', label: '跟随主题' },
-                { id: 'online', label: '联网一言' },
-                { id: 'local', label: '仅本地库' },
-              ].map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => onChangeQuoteConfig?.({ mode: opt.id })}
-                  className={`rounded-xl py-2 text-[0.6875rem] transition-colors ${
-                    (state.quoteConfig?.mode || 'auto') === opt.id
-                      ? 'bg-accent font-medium text-accent-ink'
-                      : 'bg-card-elevated text-ink-secondary hover:text-ink'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <form
-            onSubmit={handleAddCustomQuote}
-            className="space-y-2.5 rounded-2xl bg-card-elevated/60 p-3.5"
-          >
-            <textarea
-              rows={3}
-              maxLength={140}
-              value={newQuoteText}
-              onChange={(e) => setNewQuoteText(e.target.value)}
-              placeholder="添加一句自定义语录…"
-              className="surface-control w-full resize-none px-3 py-2 text-xs leading-relaxed placeholder:text-ink-muted"
-            />
-            <input
-              type="text"
-              maxLength={24}
-              value={newQuoteFrom}
-              onChange={(e) => setNewQuoteFrom(e.target.value)}
-              placeholder="出处（选填）"
-              className="surface-control w-full px-3 py-2 text-xs placeholder:text-ink-muted"
-            />
-            <button
-              type="submit"
-              disabled={!newQuoteText.trim()}
-              className="theme-btn-primary w-full py-2 text-xs"
-            >
-              添加到本地语录库
-            </button>
-          </form>
-
-          <div className="space-y-2">
-            <div className="text-[0.6875rem] text-ink-muted">
-              已添加（{(state.quoteConfig?.customQuotes || []).length}）
-            </div>
-            {(state.quoteConfig?.customQuotes || []).length === 0 ? (
-              <p className="py-3 text-center text-ink-muted">暂无自定义语录</p>
-            ) : (
-              (state.quoteConfig?.customQuotes || []).map((q) => (
-                <div
-                  key={q.id}
-                  className="flex items-start justify-between gap-2 rounded-xl bg-card-elevated p-3"
-                >
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <p className="leading-relaxed text-ink">{q.text}</p>
-                    {q.from && <div className="text-[0.625rem] text-ink-muted">· {q.from}</div>}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteCustomQuote(q.id)}
-                    className="p-1 text-ink-muted hover:text-danger"
-                    aria-label="删除语录"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-      </SideDrawer>
+        theme={state.theme}
+        quoteConfig={state.quoteConfig}
+        onChangeQuoteConfig={onChangeQuoteConfig}
+      />
 
       {/* 4. LLM API */}
-      <SideDrawer
+      <ApiSettingsDrawer
         open={activePanel === 'api'}
         onClose={() => setActivePanel(null)}
-        title="大模型 API"
-        subtitle={isPrts ? 'LLM ENDPOINT' : undefined}
-      >
-        <div className="space-y-3.5 text-xs">
-          <div className="space-y-1">
-            <label className="text-[0.6875rem] text-ink-secondary">Base URL</label>
-            <input
-              type="url"
-              value={state.apiConfig.baseUrl}
-              onChange={(e) => onChangeApiConfig({ baseUrl: e.target.value })}
-              placeholder="https://api.deepseek.com"
-              className="surface-control metric-num w-full px-3 py-2 text-xs placeholder:text-ink-muted"
-            />
-          </div>
-
-          <div className="space-y-1">
-            <label className="text-[0.6875rem] text-ink-secondary">Model</label>
-            <input
-              type="text"
-              value={state.apiConfig.model}
-              onChange={(e) => onChangeApiConfig({ model: e.target.value })}
-              placeholder="deepseek-flash"
-              className="surface-control metric-num w-full px-3 py-2 text-xs placeholder:text-ink-muted"
-            />
-          </div>
-
-          <div className="space-y-1">
-            <label className="text-[0.6875rem] text-ink-secondary">API Key（仅存本机）</label>
-            <div className="relative">
-              <input
-                type={showKey ? 'text' : 'password'}
-                value={state.apiConfig.apiKey}
-                onChange={(e) => {
-                  setTestResult(null);
-                  onChangeApiConfig({ apiKey: e.target.value });
-                }}
-                placeholder="sk-..."
-                className="surface-control metric-num w-full py-2 pl-3 pr-9 text-xs placeholder:text-ink-muted"
-              />
-              <button
-                type="button"
-                onClick={() => setShowKey((v) => !v)}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-muted hover:text-ink"
-                aria-label={showKey ? '隐藏' : '显示'}
-              >
-                {showKey ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-              </button>
-            </div>
-          </div>
-
-          <div className="flex gap-2 pt-1">
-            <button
-              type="button"
-              onClick={handleTest}
-              disabled={testing || !state.apiConfig.apiKey?.trim()}
-              className="theme-btn-primary flex flex-1 items-center justify-center gap-1.5 py-2.5 text-xs disabled:opacity-45"
-            >
-              {testing ? (
-                <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  测试中…
-                </>
-              ) : (
-                '测试连通性'
-              )}
-            </button>
-            {hasApiKey && (
-              <button
-                type="button"
-                onClick={() => {
-                  setTestResult(null);
-                  onChangeApiConfig({ apiKey: '' });
-                }}
-                className="theme-btn-ghost px-3 py-2.5 text-xs text-ink-muted hover:text-danger"
-              >
-                清除
-              </button>
-            )}
-          </div>
-
-          {testResult && (
-            <div
-              className={`flex items-start gap-2 rounded-lg p-2.5 text-xs leading-relaxed ${
-                testResult.ok ? 'bg-ok/10 text-ok' : 'bg-danger/10 text-danger'
-              }`}
-            >
-              {testResult.ok ? (
-                <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              ) : (
-                <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              )}
-              <span className="break-words">
-                {testResult.ok
-                  ? `连接正常（${testResult.latencyMs}ms）`
-                  : testResult.error}
-              </span>
-            </div>
-          )}
-        </div>
-      </SideDrawer>
+        theme={state.theme}
+        apiConfig={state.apiConfig}
+        onChangeApiConfig={onChangeApiConfig}
+      />
 
       {/* 5. Voice Engine, Cache & Flip-to-Mute */}
       <SideDrawer
@@ -1229,8 +878,9 @@ export function SettingsView({
                 </span>
               </div>
               <div className="metric-num mt-1 text-[0.6875rem] text-ink-muted">
-                明日 {state.weatherConfig.cached.tomorrowMin}~{state.weatherConfig.cached.tomorrowMax}℃ ·
-                降水 {state.weatherConfig.cached.tomorrowPrecipProb}%
+                明日 {state.weatherConfig.cached.tomorrowMin}~
+                {state.weatherConfig.cached.tomorrowMax}℃ · 降水{' '}
+                {state.weatherConfig.cached.tomorrowPrecipProb}%
               </div>
             </div>
           )}
@@ -1396,281 +1046,29 @@ export function SettingsView({
         </div>
       </SideDrawer>
 
-      {/* 8. Data Management */}
-      <SideDrawer
+      {/* 8. Data Management & Confirmations */}
+      <DataManageDrawer
         open={activePanel === 'data'}
         onClose={() => setActivePanel(null)}
-        title="数据备份与管理"
-        subtitle={isPrts ? 'DATA' : undefined}
-      >
-        <div className="space-y-3 text-xs">
-          <button
-            type="button"
-            onClick={handleExportMarkdown}
-            className="theme-btn-ghost flex w-full items-center justify-between px-3.5 py-2.5 text-xs"
-          >
-            <span className="inline-flex items-center gap-2">
-              <FileText className="h-3.5 w-3.5 text-accent" />
-              导出日记（Markdown）
-            </span>
-            <Download className="h-3.5 w-3.5 text-ink-muted" />
-          </button>
-
-          <div className="space-y-2.5 rounded-xl bg-card-elevated/45 p-3">
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={handleExportJsonBackup}
-                className="theme-btn-ghost flex items-center justify-center gap-1.5 bg-card py-2 text-xs"
-              >
-                <Download className="h-3.5 w-3.5 text-accent" />
-                导出备份
-              </button>
-              <button
-                type="button"
-                onClick={() => backupFileInputRef.current?.click()}
-                className="theme-btn-ghost flex items-center justify-center gap-1.5 bg-card py-2 text-xs"
-              >
-                <Upload className="h-3.5 w-3.5 text-accent" />
-                导入恢复
-              </button>
-            </div>
-            <input
-              ref={backupFileInputRef}
-              type="file"
-              accept=".json,application/json"
-              onChange={handlePickBackupFile}
-              className="hidden"
-            />
-            <label className="flex cursor-pointer items-center gap-2 px-1 text-[0.6875rem] text-ink-secondary">
-              <input
-                type="checkbox"
-                checked={includeKeysInBackup}
-                onChange={(e) => setIncludeKeysInBackup(e.target.checked)}
-                className="h-3.5 w-3.5 accent-[#22BBFF]"
-              />
-              <span>备份包含 API Key（默认脱敏）</span>
-            </label>
-          </div>
-
-          {dataFeedback && (
-            <div
-              className={`rounded-lg px-3 py-2 text-xs ${
-                dataFeedback.type === 'ok'
-                  ? 'bg-ok/10 text-ok'
-                  : 'bg-danger/10 text-danger'
-              }`}
-            >
-              {dataFeedback.msg}
-            </div>
-          )}
-
-          <div className="space-y-2 border-t border-line-subtle pt-3">
-            <button
-              type="button"
-              onClick={() => {
-                setActivePanel(null);
-                onRestartOnboarding();
-              }}
-              className="theme-btn-ghost flex w-full items-center justify-between px-3.5 py-2.5 text-xs"
-            >
-              <span>重新打开首次引导</span>
-              <RotateCcw className="h-3.5 w-3.5 text-ink-muted" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setConfirmClear(true)}
-              className="flex w-full items-center justify-between px-3.5 py-2.5 text-xs text-danger/85 hover:text-danger"
-            >
-              <span>清空所有本地数据</span>
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
-      </SideDrawer>
-
-      {/* Restore Backup Preview SideDrawer */}
-      <SideDrawer
-        open={Boolean(restorePreview)}
-        onClose={() => setRestorePreview(null)}
-        title="确认恢复备份"
-        subtitle={isPrts ? 'RESTORE' : undefined}
-      >
-        {restorePreview && (
-          <div className="space-y-4 text-xs">
-            <p className="leading-relaxed text-ink-secondary">
-              导入后将覆盖当前本地数据，建议先导出一份当前备份。
-            </p>
-            <div className="space-y-2 rounded-2xl bg-card-elevated p-3.5">
-              <div className="flex justify-between">
-                <span className="text-ink-muted">历史日记</span>
-                <span className="metric-num text-ink">{restorePreview.stats.entries} 篇</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-ink-muted">日程排期</span>
-                <span className="metric-num text-ink">{restorePreview.stats.schedules} 条</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-ink-muted">纪念日</span>
-                <span className="metric-num text-ink">{restorePreview.stats.anniversaries} 个</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-ink-muted">自定义风格</span>
-                <span className="metric-num text-ink">{restorePreview.stats.customPersonas} 套</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-ink-muted">播报记录</span>
-                <span className="metric-num text-ink">{restorePreview.stats.broadcasts} 条</span>
-              </div>
-              {restorePreview.stats.capsules > 0 && (
-                <div className="flex justify-between">
-                  <span className="text-ink-muted">时光胶囊</span>
-                  <span className="metric-num text-ink">{restorePreview.stats.capsules} 个</span>
-                </div>
-              )}
-              <div className="flex justify-between border-t border-line-subtle pt-2">
-                <span className="text-ink-muted">包含 API Key</span>
-                <span className={restorePreview.stats.hasApiKeys ? 'text-accent' : 'text-ink-secondary'}>
-                  {restorePreview.stats.hasApiKeys ? '是' : '否'}
-                </span>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={handleConfirmRestore}
-              className="theme-btn-primary w-full py-2.5 font-medium"
-            >
-              确认恢复并覆盖
-            </button>
-            <button
-              type="button"
-              onClick={() => setRestorePreview(null)}
-              className="theme-btn-ghost w-full py-2.5"
-            >
-              取消
-            </button>
-          </div>
-        )}
-      </SideDrawer>
-
-      {/* Manual Drawer */}
-      <ManualDrawer
-        open={manualOpen}
-        onClose={() => setManualOpen(false)}
         theme={state.theme}
+        state={state}
+        onRestoreBackup={onRestoreBackup}
+        onRestartOnboarding={onRestartOnboarding}
+        onResetAll={onResetAll}
       />
 
+      {/* Manual Drawer */}
+      <ManualDrawer open={manualOpen} onClose={() => setManualOpen(false)} theme={state.theme} />
+
       {/* About SideDrawer with Easter Egg Music */}
-      <SideDrawer
+      <AboutDrawer
         open={aboutOpen}
-        onClose={handleCloseAbout}
-        title="关于本软件"
-        subtitle={isPrts ? 'ABOUT' : undefined}
-      >
-        <div className="space-y-5 text-xs">
-          <div className="flex flex-col items-center gap-2.5 rounded-2xl bg-card-elevated/60 px-4 py-5 text-center">
-            {isPrts ? (
-              <RhodesMark size={40} />
-            ) : (
-              <div className="flex h-11 w-11 items-center justify-center rounded-full bg-accent-soft text-accent">
-                <Music className="h-5 w-5" />
-              </div>
-            )}
-            <div className="text-sm font-semibold text-ink">晚间简报 · Evening Log</div>
-            <p className="leading-relaxed text-ink-secondary">
-              本软件由yyb82在Antigravity帮助下制作
-            </p>
-          </div>
-
-          <div className="space-y-2 rounded-2xl bg-card-elevated/45 p-4 text-xs leading-relaxed">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-ink-muted">邮箱</span>
-              <span className="metric-num select-all text-ink">sde123dtgf@gmail.com</span>
-            </div>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-ink-muted">QQ</span>
-              <span className="metric-num select-all text-ink">2767929408</span>
-            </div>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-ink-muted">明日方舟UID</span>
-              <span className="metric-num select-all text-accent">511253794</span>
-            </div>
-          </div>
-
-          <div className="space-y-1.5 text-center leading-relaxed text-ink-secondary">
-            <p>制作不易,喜欢的话可以支持哦!</p>
-            <p className="inline-flex items-center justify-center gap-1 text-accent">
-              <Heart className="h-3.5 w-3.5 fill-current" />
-              <span>凯尔希我喜欢你.</span>
-            </p>
-          </div>
-
-          <div className="space-y-3 border-t border-line-subtle pt-4">
-            <button
-              type="button"
-              onClick={handleToggleAboutAudio}
-              className="theme-btn-primary flex w-full items-center justify-center gap-2 py-3 text-xs"
-            >
-              {aboutPlaying ? (
-                <>
-                  <Pause className="h-4 w-4" />
-                  <span>暂停播放</span>
-                </>
-              ) : (
-                <>
-                  <Play className="h-4 w-4 translate-x-[1px]" />
-                  <span>{state.easterEggUnlocked ? '播放：罗德岛伴你前行' : '播放一段旋律'}</span>
-                </>
-              )}
-            </button>
-
-            {unlockToast && (
-              <div className="animate-soft-in flex items-start gap-2 rounded-xl bg-accent-soft px-3.5 py-3 text-xs leading-relaxed text-accent">
-                <Sparkles className="mt-0.5 h-4 w-4 shrink-0" />
-                <div>
-                  <div className="font-medium">解锁了新的音乐：罗德岛伴你前行</div>
-                  <div className="mt-0.5 text-[0.6875rem] text-ink-secondary">
-                    已收录至播报页助眠环境音。
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      </SideDrawer>
-
-      {/* Confirm Clear All Data SideDrawer */}
-      <SideDrawer
-        open={confirmClear}
-        onClose={() => setConfirmClear(false)}
-        title="清空所有本地数据"
-        subtitle={isPrts ? 'WARNING' : undefined}
-      >
-        <div className="space-y-4 text-xs">
-          <p className="leading-relaxed text-ink-secondary">
-            将删除全部日记、播报记录、音频缓存、自定义风格、头像与设置，此操作无法撤销。
-          </p>
-          <button
-            type="button"
-            onClick={() => {
-              setConfirmClear(false);
-              setActivePanel(null);
-              onResetAll();
-            }}
-            className="w-full rounded-xl bg-danger py-2.5 font-medium text-white"
-          >
-            确认清空
-          </button>
-          <button
-            type="button"
-            onClick={() => setConfirmClear(false)}
-            className="theme-btn-ghost w-full py-2.5"
-          >
-            取消
-          </button>
-        </div>
-      </SideDrawer>
+        onClose={() => setAboutOpen(false)}
+        theme={state.theme}
+        easterEggUnlocked={state.easterEggUnlocked}
+        onUnlockEasterEgg={onUnlockEasterEgg}
+        onPauseAmbientForAbout={onPauseAmbientForAbout}
+      />
     </div>
   );
 }

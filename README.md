@@ -1,79 +1,89 @@
 # 晚间简报 · Evening Log
 
-一款移动端优先的**晚间日记与语音播报**应用（支持 Web / PWA / Capacitor Android APK），所有日记、日程、音频与配置均保存于本机，无需账号与自建后端。
+[![Version](https://img.shields.io/badge/version-v1.0.1-22bbff)](https://github.com/MRMZSoft/Evening-Log/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-4fd8a0)](./LICENSE)
+[![Platform](https://img.shields.io/badge/platform-Web%20%7C%20PWA%20%7C%20Android-1c1e20)](https://github.com/MRMZSoft/Evening-Log)
 
-> 完整功能介绍、权限说明与常见问题请查看：[应用说明书.md](./应用说明书.md)（应用内「设置 → 应用说明书」亦可离线查阅）。
+一款本地优先的**晚间日记与 AI 语音播报**应用，支持 Web、PWA 与 Capacitor Android APK。全部日记、日程、音频与配置仅存储于本机，无需账号与自建后端。
+
+> 完整使用说明与常见问题请见 [docs/MANUAL.md](./docs/MANUAL.md)（应用内「设置 → 应用说明书」支持离线查阅与导出），版本变动记录见 [CHANGELOG.md](./CHANGELOG.md)。
 
 ---
 
 ## 核心特性
 
-- **双主题一键切换**
-  - **极简暗夜风**：深炭黑低干扰界面，0–100 状态滑块。
-  - **PRTS 终端风**：明日方舟罗德岛蓝黑白配色与字体，官方标志、等宽数字与「理智 0–135」恢复预估。
-- **晚间记录与零输入简报**
-  - 状态/理智滑块、步数、睡眠时长、自定义身体状态标签、每日一言与日记记录。
-  - **零输入·自动生成今日简报**：太累不想写时，自动汇总当日屏幕使用时长、Top 应用、每日一歌、天气与日程完成情况生成今日回顾并播报。
-- **个性化 AI 语音播报与人设系统**
-  - 内置「深夜电台主播」「凯尔希」「阿米娅」三套人设，支持导入 JSON / 粘贴台词新建风格与自定义头像。
-  - 融合实时天气（Open-Meteo 免 Key / 和风天气）、近 7 天跨时间记忆、节日/节气/纪念日、明日日程预告、屏幕使用与听歌统计。
-  - 支持浏览器自带 TTS 与云端高拟人 TTS（OpenAI 兼容 / 火山引擎 / 阿里云百炼），音频缓存至 IndexedDB。
-- **助眠环境音与移动端交互**
-  - Web Audio 本地合成雨声、舰桥引擎、电台底噪（及隐藏彩蛋曲目），支持人声避让（Audio Ducking）与定时渐弱关闭。
-  - 支持微震动反馈、翻转静音（兼容 iOS Safari 方向权限申请）与锁屏媒体控制。
-- **语音时光胶囊**
-  - 按住录制给未来的语音，本地 IndexedDB 封存，到期前不可播放，到期日首页与晚间播报自动提醒拆封。
-- **Android 原生感知与本地推送（Capacitor 9）**
-  - 本地插件 `DeviceInsights`：自动统计今日屏幕使用时长与夜间刷屏负荷（`UsageStatsManager`）、自动监听音乐通知生成「每日一歌」（`NotificationListenerService`）。
-  - 晚间充电触发播报邀请（动态监听 `ACTION_POWER_CONNECTED`）与次日早安天气/日程本地推送。
-- **本地数据备份**
-  - 一键导出日记为 Markdown（`.md`），以及完整 JSON 备份与恢复（默认脱敏 API Key）。
-
----
-
-## 技术栈
-
-- **前端**：React 18 + Vite 6 + Tailwind CSS 3 + `lucide-react` + `lunar-javascript`
-- **移动端封装**：Capacitor 9（`@capacitor/android`、`@capacitor/local-notifications`）+ 原生 Java 插件
-- **本地存储**：`localStorage` + `IndexedDB` + PWA Service Worker
+- **双主题与全端响应**：支持「极简暗夜风」与「PRTS 终端风」一键切换；全面适配手机竖屏、折叠屏、平板横屏与桌面大屏，大屏自动渐进缩放。
+- **轻负担记录与零输入简报**：状态 / 理智滑块、步数、睡眠、身体标签、每日一言与日记正文；太累不想写时可一键汇总当日数据生成简报。
+- **个性化 AI 语音播报**：内置「深夜电台主播」「凯尔希」「阿米娅」三套人设（支持 JSON / 台词自定义与头像裁剪），融合天气、近 7 天记忆、节日/纪念日、明日日程与听歌/屏幕统计；支持浏览器 TTS 与云端 TTS（OpenAI 兼容 / 火山引擎 / 阿里云百炼），音频缓存在本地 IndexedDB。
+- **助眠环境音与交互细节**：Web Audio 本地合成雨声、舰桥引擎与电台底噪，支持人声避让（Ducking）、定时渐弱、翻转静音与锁屏媒体控制。
+- **语音时光胶囊**：录制给未来的语音并本地封存，到期前不可播放，到期自动提醒拆封。
+- **Android 原生增强（Capacitor 9）**：支持屏幕使用时长统计、音乐通知监听（每日一歌）、次日早安天气推送、睡前充电触发提醒与系统级逐级返回。
+- **数据安全底线**：草稿防抖自动暂存、异常崩溃抢救备份导出、单条删除二次确认、Markdown 导出与完整 JSON 备份恢复（默认脱敏 Key）。
 
 ---
 
 ## 快速开始
 
-### 1. 本地开发 / Web 部署
+### Web / PWA 开发与构建
+
+环境要求：Node.js 20+。
 
 ```bash
 npm install
-npm run dev      # 启动本地预览 http://localhost:5173
+npm run dev      # 本地预览 http://localhost:5173
 npm run build    # 构建生产产物到 dist/
 ```
 
-可将 `dist/` 直接部署到 Cloudflare Pages、Vercel 或任意静态托管；iPhone Safari 点击「分享 → 添加到主屏幕」即可作为全屏 PWA 使用。
+将 `dist/` 部署至任意静态托管即可使用；iOS / iPadOS Safari 可通过「分享 → 添加到主屏幕」以全屏 PWA 运行。
 
-### 2. 打包 Android APK
+### Android APK 构建
 
-环境要求：Node.js LTS、Android Studio、**JDK 21**（Capacitor 9 Gradle 工具链要求）。
+环境要求：Android SDK（API 37）与 JDK 25（Android Studio 内置 JBR 即可）。
 
 ```bash
-npm run build
-npx cap sync android
+npm run cap:sync              # 构建 dist/ 并同步至 android/
+cd android
+./gradlew assembleDebug       # 调试包
+./gradlew assembleRelease     # 发布包（配置 android/keystore.properties 后自动签名）
 ```
 
-随后在 Android Studio 中打开 `android/` 目录，选择 `Build → Build APK(s)` 或 `Generate Signed Bundle / APK` 即可。
+> 若需构建正式签名 Release 包，在 `android/keystore.properties`（已被 `.gitignore` 忽略）中填写 `storeFile`、`storePassword`、`keyAlias`、`keyPassword` 即可。
 
 ---
 
-## 说明文档与预设文件
+## 项目结构
 
-- [应用说明书.md](./应用说明书.md)：完整使用手册、权限说明与常见问题
-- [kaltsit-persona.json](./kaltsit-persona.json)：凯尔希人设 JSON 示例
-- [amiya-persona.json](./amiya-persona.json)：阿米娅人设 JSON 示例
+```text
+├── docs/
+│   ├── MANUAL.md              # 应用说明书（应用内离线同步加载）
+│   └── personas/              # 示例人设 JSON（凯尔希 / 阿米娅）
+├── public/                    # PWA manifest、Service Worker 与图标
+├── android/                   # Capacitor 9 Android 工程与原生插件
+└── src/
+    ├── App.jsx                # 顶层状态、响应式导航壳与跨页音频编排
+    ├── pages/                 # 5 大主页面与首次引导向导
+    ├── components/
+    │   ├── ui/                # 通用 UI 原语（SideDrawer、Collapsible、ErrorBoundary 等）
+    │   ├── features/          # 业务组件（胶囊、记录墙、人设管理、说明书等）
+    │   └── settings/          # 设置页独立子抽屉（API、数据管理、语录、关于）
+    ├── constants/             # 版本号与项目元数据（appInfo.js）
+    ├── data/                  # 内置人设预设与本地语录库
+    ├── hooks/                 # 语音、环境音、录音、翻转静音与返回栈 Hooks
+    ├── services/              # LLM、TTS、天气、一言、本地推送与设备感知桥接
+    └── utils/                 # 存储持久化、记忆提取、日历节气、缓存与导出
+```
 
 ---
 
-## 作者与致谢
+## 致谢
 
-- 作者：**yyb82**（在 Antigravity 协助下制作）
-- 邮箱：`sde123dtgf@gmail.com` · QQ：`2767929408` · 明日方舟 UID：`511253794`
-- 非商用个人作品，罗德岛相关视觉与世界观元素版权归鹰角网络所有。
+- 原作者：**yyb82**（邮箱：`sde123dtgf@gmail.com` · QQ：`2767929408` · 明日方舟 UID：`511253794`）
+- 维护与开发组织：**[MRMZSoft](https://github.com/MRMZSoft)**（在 Antigravity 协助下持续演进）
+- 感谢开源社区提供的 React、Vite、Tailwind CSS、Capacitor、Lucide 与 `lunar-javascript`。
+
+---
+
+## 许可证与声明
+
+- 本项目源代码基于 [MIT License](./LICENSE) 开源。
+- 本项目为非商用个人与开源社区作品；PRTS 主题中的罗德岛视觉标识、字体及彩蛋音频相关权益归鹰角网络（Hypergryph）所有，请勿用于商业用途。

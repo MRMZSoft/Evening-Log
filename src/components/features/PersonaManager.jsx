@@ -9,11 +9,11 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { PERSONA_JSON_TEMPLATE } from '../data/presets';
-import { Avatar } from './Avatar';
-import { Collapsible } from './Collapsible';
-import { SideDrawer } from './SideDrawer';
-import { fileToAvatarDataUrl } from '../utils/image';
+import { PERSONA_JSON_TEMPLATE } from '@/data/presets';
+import { Avatar } from '@/components/ui/Avatar';
+import { Collapsible } from '@/components/ui/Collapsible';
+import { SideDrawer } from '@/components/ui/SideDrawer';
+import { fileToAvatarDataUrl } from '@/utils/image';
 
 function normalizeImportedPersona(obj, index = 0) {
   if (!obj || typeof obj !== 'object') {

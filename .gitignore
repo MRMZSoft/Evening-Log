@@ -4,12 +4,16 @@ dist
 *.local
 .vscode
 
-# Signing keys & secrets
+# Signing keys, local Gradle config & secrets
 *.jks
 *.keystore
+android/keystore.properties
+android/local.properties
 .env
 .env.*
 
 # Build archives & OS files
+*.apk
+*.aab
 *.zip
 Thumbs.db

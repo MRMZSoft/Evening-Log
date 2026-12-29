@@ -1,6 +1,6 @@
 import React from 'react';
 import { AlertTriangle, Download, RotateCw } from 'lucide-react';
-import { exportRawLocalStorageBackup } from '../utils/storage';
+import { exportRawLocalStorageBackup } from '@/utils/storage';
 
 export class ErrorBoundary extends React.Component {
   constructor(props) {

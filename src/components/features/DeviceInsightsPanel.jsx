@@ -17,7 +17,7 @@ import {
   isDeviceInsightsAvailable,
   openMediaSettings,
   openUsageSettings,
-} from '../services/deviceInsights';
+} from '@/services/deviceInsights';
 
 export function DeviceInsightsPanel({
   theme,
