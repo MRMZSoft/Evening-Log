@@ -26,7 +26,7 @@
 
 ### Web / PWA 开发与构建
 
-环境要求：Node.js 20+。
+环境要求：Node.js 24+。
 
 ```bash
 npm install
