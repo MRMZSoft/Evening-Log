@@ -47,7 +47,7 @@ cd android
 ./gradlew assembleRelease     # 发布包（配置 android/keystore.properties 后自动签名）
 ```
 
-> 若需构建正式签名 Release 包，在 `android/keystore.properties`（已被 `.gitignore` 忽略）中填写 `storeFile`、`storePassword`、`keyAlias`、`keyPassword` 即可。
+> 若需在本地构建正式签名 Release 包，在 `android/keystore.properties`（已被 `.gitignore` 忽略）中填写 `storeFile`、`storePassword`、`keyAlias`、`keyPassword` 即可。仓库同时内置了 GitHub Actions 工作流（`Build Android Release APK`），维护者推送 `v*` 标签或在 **Actions** 页面手动点击 **Run workflow** 即可自动云端构建并完成正式签名。
 
 ---
 
