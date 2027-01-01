@@ -6,8 +6,11 @@ import {
   DEFAULT_WEATHER_CONFIG,
 } from '../data/presets';
 import { getTodayKey } from '../utils/date';
-import { createDefaultAchievements, normalizeAchievements } from './achievementEngine';
+import { createDefaultAchievements } from './achievementEngine';
+import { CURRENT_SCHEMA_VERSION, migrateAndValidateState } from './schema';
+import { clearHeavyDataStore, dumpHeavyDataForRescue } from './dataStore';
 
+export { CURRENT_SCHEMA_VERSION };
 export const STORAGE_KEY = 'evening_diary_app_v1';
 export const DRAFT_STORAGE_KEY = 'evening_diary_draft_v1';
 export const QUOTE_CACHE_KEY = 'evening_diary_daily_quote_v1';
@@ -32,7 +35,8 @@ export function createEmptyEntry(dateKey = getTodayKey(), theme = 'minimal') {
 
 export function createDefaultState() {
   return {
-    version: 2,
+    version: CURRENT_SCHEMA_VERSION,
+    idbMigrated: false,
     theme: 'minimal',
     onboardingCompleted: false,
     userName: '',
@@ -81,114 +85,73 @@ export function createDefaultState() {
   };
 }
 
+export function hasInlineHeavyData(parsed) {
+  if (!parsed || typeof parsed !== 'object') return false;
+  const hasEntries =
+    parsed.entries &&
+    typeof parsed.entries === 'object' &&
+    !Array.isArray(parsed.entries) &&
+    Object.keys(parsed.entries).length > 0;
+  const hasBroadcasts = Array.isArray(parsed.broadcasts) && parsed.broadcasts.length > 0;
+  const hasAvatars =
+    parsed.avatars &&
+    typeof parsed.avatars === 'object' &&
+    !Array.isArray(parsed.avatars) &&
+    Object.keys(parsed.avatars).length > 0;
+  return Boolean(hasEntries || hasBroadcasts || hasAvatars);
+}
+
+// 剥离大体积字段（entries / broadcasts / avatars），仅将轻量偏好写入 localStorage
+// 同时保留 theme 字段，保证 index.html 启动脚本零闪烁加载暗色主题
+export function splitLightPrefsForLocalStorage(state) {
+  if (!state || typeof state !== 'object') return createDefaultState();
+  return {
+    ...state,
+    version: CURRENT_SCHEMA_VERSION,
+    idbMigrated: true,
+    entries: {},
+    broadcasts: [],
+    avatars: {},
+  };
+}
+
 export function loadInitialState() {
   const defaults = createDefaultState();
   let raw = null;
   try {
     raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      return { state: defaults, corrupted: false, corruptedBackupKey: null, corruptedError: null };
+      return {
+        state: defaults,
+        corrupted: false,
+        corruptedBackupKey: null,
+        corruptedError: null,
+        needsIdbMigration: false,
+        hasIdbMigratedFlag: false,
+        validationWarnings: [],
+      };
     }
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       throw new Error('本地状态格式异常（非 JSON 对象）');
     }
 
-    const rawApi = parsed.apiConfig || {};
-    const migratedApi =
-      !rawApi.apiKey?.trim() &&
-      rawApi.model === 'deepseek-chat' &&
-      (!rawApi.baseUrl || rawApi.baseUrl === DEFAULT_API_CONFIG.baseUrl)
-        ? { ...rawApi, model: DEFAULT_API_CONFIG.model }
-        : rawApi;
-    const inferredProvider =
-      migratedApi.provider ||
-      (!migratedApi.baseUrl || String(migratedApi.baseUrl).includes('api.deepseek.com')
-        ? 'deepseek'
-        : String(migratedApi.baseUrl).includes('api.openai.com')
-          ? 'openai'
-          : String(migratedApi.baseUrl).includes('siliconflow')
-            ? 'siliconflow'
-            : String(migratedApi.baseUrl).includes('bigmodel.cn')
-              ? 'zhipu'
-              : 'custom');
-    const mergedKeysByProvider = {
-      ...(migratedApi.keysByProvider && typeof migratedApi.keysByProvider === 'object'
-        ? migratedApi.keysByProvider
-        : {}),
+    const { state: merged, warnings } = migrateAndValidateState(parsed, defaults, {
+      forBackup: false,
+    });
+
+    const inlineHeavy = hasInlineHeavyData(parsed);
+    const hasFlag = Boolean(parsed.idbMigrated);
+
+    return {
+      state: merged,
+      corrupted: false,
+      corruptedBackupKey: null,
+      corruptedError: null,
+      needsIdbMigration: inlineHeavy || !hasFlag,
+      hasIdbMigratedFlag: hasFlag,
+      validationWarnings: warnings,
     };
-    if (migratedApi.apiKey?.trim() && !mergedKeysByProvider[inferredProvider]) {
-      mergedKeysByProvider[inferredProvider] = migratedApi.apiKey;
-    }
-
-    const merged = {
-      ...defaults,
-      ...parsed,
-      apiConfig: {
-        ...DEFAULT_API_CONFIG,
-        ...migratedApi,
-        provider: inferredProvider,
-        keysByProvider: mergedKeysByProvider,
-      },
-      weatherConfig: {
-        ...DEFAULT_WEATHER_CONFIG,
-        ...(parsed.weatherConfig || {}),
-      },
-      ttsConfig: {
-        ...DEFAULT_TTS_CONFIG,
-        ...(parsed.ttsConfig || {}),
-      },
-      ambientConfig: {
-        ...defaults.ambientConfig,
-        ...(parsed.ambientConfig || {}),
-        type:
-          parsed.ambientConfig?.type === 'bgm-secret-channel'
-            ? 'rain'
-            : parsed.ambientConfig?.type || defaults.ambientConfig.type,
-        // 浏览器刷新后音频无法自动播放，始终以关闭状态启动，避免开关显示开启却无声
-        enabled: false,
-      },
-      customPersonas: Array.isArray(parsed.customPersonas) ? parsed.customPersonas : [],
-      customBodyTags: Array.isArray(parsed.customBodyTags) ? parsed.customBodyTags : [],
-      entries: parsed.entries && typeof parsed.entries === 'object' ? parsed.entries : {},
-      broadcasts: Array.isArray(parsed.broadcasts) ? parsed.broadcasts : [],
-      schedules: Array.isArray(parsed.schedules) ? parsed.schedules : [],
-      anniversaries: Array.isArray(parsed.anniversaries) ? parsed.anniversaries : [],
-      easterEggUnlocked: Boolean(parsed.easterEggUnlocked),
-      flipToMuteEnabled: parsed.flipToMuteEnabled !== false,
-      quoteConfig: {
-        ...defaults.quoteConfig,
-        ...(parsed.quoteConfig || {}),
-        customQuotes: Array.isArray(parsed.quoteConfig?.customQuotes)
-          ? parsed.quoteConfig.customQuotes
-          : [],
-      },
-      morningPushConfig: {
-        ...defaults.morningPushConfig,
-        ...(parsed.morningPushConfig || {}),
-      },
-      chargeInviteConfig: {
-        ...defaults.chargeInviteConfig,
-        ...(parsed.chargeInviteConfig || {}),
-      },
-      capsules: Array.isArray(parsed.capsules) ? parsed.capsules : [],
-      achievements: normalizeAchievements(parsed.achievements),
-      deviceInsights: {
-        usageStats: parsed.deviceInsights?.usageStats || null,
-        songsData: parsed.deviceInsights?.songsData || null,
-      },
-    };
-
-    // Ensure activePersonaId still points to a valid persona
-    const allIds = new Set([
-      ...BUILTIN_PERSONAS.map((p) => p.id),
-      ...merged.customPersonas.map((p) => p.id),
-    ]);
-    if (!allIds.has(merged.activePersonaId)) {
-      merged.activePersonaId = BUILTIN_PERSONAS[0].id;
-    }
-
-    return { state: merged, corrupted: false, corruptedBackupKey: null, corruptedError: null };
   } catch (err) {
     let backupKey = null;
     if (raw) {
@@ -206,6 +169,9 @@ export function loadInitialState() {
       corrupted: Boolean(raw),
       corruptedBackupKey: backupKey,
       corruptedError: err?.message || '数据解析失败',
+      needsIdbMigration: false,
+      hasIdbMigratedFlag: false,
+      validationWarnings: [],
     };
   }
 }
@@ -253,8 +219,14 @@ export function clearDraftEntry() {
   }
 }
 
-export function exportRawLocalStorageBackup(corruptedBackupKey = null) {
+export async function exportRawLocalStorageBackup(corruptedBackupKey = null) {
   try {
+    let indexedDbData = null;
+    try {
+      indexedDbData = await dumpHeavyDataForRescue();
+    } catch {
+      indexedDbData = null;
+    }
     const payload = {
       exportedAt: new Date().toISOString(),
       rawMainState: localStorage.getItem(STORAGE_KEY),
@@ -263,6 +235,7 @@ export function exportRawLocalStorageBackup(corruptedBackupKey = null) {
         corruptedBackupKey && corruptedBackupKey !== STORAGE_KEY
           ? localStorage.getItem(corruptedBackupKey)
           : null,
+      indexedDbData,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], {
       type: 'application/json;charset=utf-8',
@@ -290,17 +263,22 @@ export function clearCorruptedBackup(backupKey) {
   }
 }
 
-export function saveState(state) {
+export function saveState(state, { lightOnly = false } = {}) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    return { ok: true, quotaExceeded: false };
+    const payload = lightOnly ? splitLightPrefsForLocalStorage(state) : state;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+    return { ok: true, quotaExceeded: false, error: null };
   } catch (err) {
     const quotaExceeded =
       err?.name === 'QuotaExceededError' ||
       err?.code === 22 ||
       err?.code === 1014;
     console.warn('Failed to persist state to localStorage:', err);
-    return { ok: false, quotaExceeded };
+    return {
+      ok: false,
+      quotaExceeded,
+      error: err?.message || 'localStorage 写入失败',
+    };
   }
 }
 
@@ -312,6 +290,7 @@ export function clearAllStorage() {
   } catch {
     // ignore
   }
+  clearHeavyDataStore();
 }
 
 export function getAllPersonas(customPersonas = []) {

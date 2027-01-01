@@ -67,6 +67,7 @@ export function RecordView({
   onGoBroadcast,
   onBackToToday,
   savedFlash,
+  saveError = '',
 }) {
   const isPrts = theme === 'prts';
   const isToday = entry.date === getTodayKey();
@@ -382,15 +383,26 @@ export function RecordView({
           </button>
         )}
 
+        {saveError && (
+          <div
+            role="alert"
+            className="rounded-xl bg-danger/12 px-3 py-2 text-[0.6875rem] leading-relaxed text-danger"
+          >
+            {saveError}
+          </div>
+        )}
+
         <div className="flex items-center justify-between gap-2 pt-0.5">
-          <span className="text-[0.6875rem] text-ink-muted">
-            {savedFlash
-              ? isPrts
-                ? '已归档'
-                : '已保存'
-              : entry.updatedAt
-                ? `保存于 ${formatTimeShort(entry.updatedAt)}`
-                : '自动暂存草稿'}
+          <span className={`text-[0.6875rem] ${saveError ? 'text-danger' : 'text-ink-muted'}`}>
+            {saveError
+              ? '保存未完成'
+              : savedFlash
+                ? isPrts
+                  ? '已归档'
+                  : '已保存'
+                : entry.updatedAt
+                  ? `保存于 ${formatTimeShort(entry.updatedAt)}`
+                  : '自动暂存草稿'}
           </span>
 
           <div className="flex items-center gap-2">
@@ -404,9 +416,9 @@ export function RecordView({
             </button>
             <button
               type="button"
-              onClick={() => {
-                onSaveEntry();
-                onGoBroadcast();
+              onClick={async () => {
+                const ok = await onSaveEntry();
+                if (ok !== false) onGoBroadcast();
               }}
               className="theme-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs"
             >

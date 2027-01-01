@@ -72,6 +72,21 @@ import {
   saveState,
   scaleStatusValue,
 } from './utils/storage';
+import {
+  deleteSingleEntryFromIdb,
+  isDataStoreSupported,
+  loadHeavyStateFromIdb,
+  saveAvatarsToIdb,
+  saveBroadcastsToIdb,
+  saveHeavyStateToIdb,
+  saveSingleEntryToIdb,
+} from './utils/dataStore';
+import {
+  CURRENT_SCHEMA_VERSION,
+  sanitizeAvatarsMap,
+  sanitizeBroadcastsList,
+  sanitizeEntriesMap,
+} from './utils/schema';
 
 const NAV_ITEMS = [
   { id: 'record', label: '记录', prts: '作战记录', code: 'LOG', icon: PenLine },
@@ -147,6 +162,43 @@ function attachBroadcastForDate(entry, broadcasts, dateKey) {
   return entry;
 }
 
+function mergeHeavyRecords(idbData, legacyData) {
+  const mergedEntries = { ...(idbData?.entries || {}) };
+  for (const [dateKey, legacyEntry] of Object.entries(legacyData?.entries || {})) {
+    const existing = mergedEntries[dateKey];
+    if (!existing) {
+      mergedEntries[dateKey] = legacyEntry;
+      continue;
+    }
+    const idbTime = existing.updatedAt ? Date.parse(existing.updatedAt) || 0 : 0;
+    const legacyTime = legacyEntry.updatedAt ? Date.parse(legacyEntry.updatedAt) || 0 : 0;
+    if (legacyTime >= idbTime) {
+      mergedEntries[dateKey] = legacyEntry;
+    }
+  }
+
+  const seenBroadcasts = new Set();
+  const mergedBroadcasts = [];
+  for (const list of [legacyData?.broadcasts || [], idbData?.broadcasts || []]) {
+    for (const item of list) {
+      if (!item || !item.id || seenBroadcasts.has(item.id)) continue;
+      seenBroadcasts.add(item.id);
+      mergedBroadcasts.push(item);
+    }
+  }
+
+  const mergedAvatars = {
+    ...(idbData?.avatars || {}),
+    ...(legacyData?.avatars || {}),
+  };
+
+  return {
+    entries: sanitizeEntriesMap(mergedEntries),
+    broadcasts: sanitizeBroadcastsList(mergedBroadcasts, [], { limit: 30 }),
+    avatars: sanitizeAvatarsMap(mergedAvatars),
+  };
+}
+
 export default function App() {
   const [initialBoot] = useState(() => {
     const boot = loadInitialState();
@@ -195,8 +247,16 @@ export default function App() {
   const [draftRestored, setDraftRestored] = useState(initialBoot.draftInit.restored);
   const draftDirtyRef = useRef(false);
   const [savedFlash, setSavedFlash] = useState(false);
+  const savedFlashTimerRef = useRef(null);
+  const [saveError, setSaveError] = useState('');
   const [openAnniversaryFlag, setOpenAnniversaryFlag] = useState(false);
-  const [storageWarning, setStorageWarning] = useState(false);
+  const [storageWarning, setStorageWarning] = useState('');
+  const [storageMode, setStorageMode] = useState(() =>
+    isDataStoreSupported() ? 'hydrating' : 'localStorage-fallback'
+  );
+  const storageModeRef = useRef(storageMode);
+  storageModeRef.current = storageMode;
+  const hydrationPromiseRef = useRef(Promise.resolve());
   const [zeroInputLoading, setZeroInputLoading] = useState(false);
   const [autoBroadcastSignal, setAutoBroadcastSignal] = useState(0);
   const [stopAudioSignal, setStopAudioSignal] = useState(0);
@@ -231,15 +291,122 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [toastQueue]);
 
-  // 首次升级加载时静默扫描历史日记、碎片、播报、胶囊与彩蛋，补发老用户已达成的蚀刻章
+  // 启动时完成 IndexedDB 异步加载与旧版 localStorage -> IndexedDB 无损迁移
   useEffect(() => {
-    if (corruptedState.active) return;
-    setState((prev) => {
-      if (prev.achievements?.backfilledV1) return prev;
-      const { achievements } = evaluateAchievements(prev, { silent: true });
-      return { ...prev, achievements };
-    });
-  }, [corruptedState.active]);
+    if (corruptedState.active) return undefined;
+    let cancelled = false;
+
+    const runHydration = async () => {
+      if (!isDataStoreSupported()) {
+        if (!cancelled) {
+          storageModeRef.current = 'localStorage-fallback';
+          setStorageMode('localStorage-fallback');
+          setState((prev) => {
+            if (prev.achievements?.backfilledV1) return prev;
+            const { achievements } = evaluateAchievements(prev, { silent: true });
+            return { ...prev, achievements };
+          });
+        }
+        return;
+      }
+
+      const idbRes = await loadHeavyStateFromIdb();
+      if (cancelled) return;
+
+      if (initialBoot.needsIdbMigration) {
+        const merged = mergeHeavyRecords(
+          idbRes.ok && idbRes.hasData ? idbRes : null,
+          initialBoot.state
+        );
+        const writeRes = await saveHeavyStateToIdb({
+          entries: merged.entries,
+          broadcasts: merged.broadcasts,
+          avatars: merged.avatars,
+          schemaVersion: CURRENT_SCHEMA_VERSION,
+        });
+        if (cancelled) return;
+
+        if (writeRes.ok) {
+          const nextBase = {
+            ...stateRef.current,
+            version: CURRENT_SCHEMA_VERSION,
+            idbMigrated: true,
+            entries: merged.entries,
+            broadcasts: merged.broadcasts,
+            avatars: merged.avatars,
+          };
+          const finalState = nextBase.achievements?.backfilledV1
+            ? nextBase
+            : {
+                ...nextBase,
+                achievements: evaluateAchievements(nextBase, { silent: true }).achievements,
+              };
+          // 仅在 IndexedDB 确认提交后再收缩 localStorage 为轻量配置
+          saveState(finalState, { lightOnly: true });
+          stateRef.current = finalState;
+          storageModeRef.current = 'idb';
+          setState(finalState);
+          setStorageMode('idb');
+          if (!draftDirtyRef.current) {
+            const draftInit = buildInitialDraft(finalState, getTodayKey());
+            setDraftEntry(draftInit.entry);
+            setDraftRestored(draftInit.restored);
+          }
+        } else {
+          // 迁移写入失败时完整保留旧 localStorage 数据，绝不丢失
+          storageModeRef.current = 'localStorage-fallback';
+          setStorageMode('localStorage-fallback');
+          setStorageWarning(
+            writeRes.quotaExceeded
+              ? '存储空间不足，暂保留兼容存储模式，建议导出备份并清理空间。'
+              : 'IndexedDB 暂不可用，已自动保留兼容存储模式。'
+          );
+          setState((prev) => {
+            if (prev.achievements?.backfilledV1) return prev;
+            const { achievements } = evaluateAchievements(prev, { silent: true });
+            return { ...prev, achievements };
+          });
+        }
+        return;
+      }
+
+      if (idbRes.ok) {
+        const merged = mergeHeavyRecords(idbRes, stateRef.current);
+        const nextBase = {
+          ...stateRef.current,
+          version: CURRENT_SCHEMA_VERSION,
+          idbMigrated: true,
+          entries: merged.entries,
+          broadcasts: merged.broadcasts,
+          avatars: merged.avatars,
+        };
+        const finalState = nextBase.achievements?.backfilledV1
+          ? nextBase
+          : {
+              ...nextBase,
+              achievements: evaluateAchievements(nextBase, { silent: true }).achievements,
+            };
+        stateRef.current = finalState;
+        storageModeRef.current = 'idb';
+        setState(finalState);
+        setStorageMode('idb');
+        if (!draftDirtyRef.current) {
+          const draftInit = buildInitialDraft(finalState, getTodayKey());
+          setDraftEntry(draftInit.entry);
+          setDraftRestored(draftInit.restored);
+        }
+      } else {
+        storageModeRef.current = 'localStorage-fallback';
+        setStorageMode('localStorage-fallback');
+        setStorageWarning('IndexedDB 读取受限，已切换至兼容存储模式，建议定期导出备份。');
+      }
+    };
+
+    hydrationPromiseRef.current = runHydration();
+    return () => {
+      cancelled = true;
+    };
+  }, [corruptedState.active, initialBoot]);
 
   // Callback passed to AudioProvider when sleep timer finishes or another channel pauses ambient
   const handleAmbientTimerEnd = useCallback(() => {
@@ -285,16 +452,18 @@ export default function App() {
     }
   }, [state.theme]);
 
-  // Persist state to localStorage with quota error notice (blocked while corrupted state awaits user action)
+  // Persist lightweight prefs (or full fallback) to localStorage once hydration finishes
   useEffect(() => {
-    if (corruptedState.active) return;
-    const res = saveState(state);
-    if (res && res.ok) {
-      setStorageWarning(false);
-    } else if (res && res.quotaExceeded) {
-      setStorageWarning(true);
+    if (corruptedState.active || storageMode === 'hydrating') return;
+    const res = saveState(state, { lightOnly: storageMode === 'idb' });
+    if (res && !res.ok) {
+      setStorageWarning(
+        res.quotaExceeded
+          ? '本地存储空间不足，部分配置可能未保存，建议立即导出备份。'
+          : `本地配置持久化失败：${res.error || '存储受限'}`
+      );
     }
-  }, [state, corruptedState.active]);
+  }, [state, corruptedState.active, storageMode]);
 
   // Debounced auto-save for unsaved diary draft so mobile background kills never wipe in-progress text
   useEffect(() => {
@@ -363,26 +532,58 @@ export default function App() {
     });
   }, [draftEntry, enqueueAchievementToasts]);
 
+  const persistIdbWhenReady = useCallback((taskFn, onFailure) => {
+    const run = async () => {
+      if (storageModeRef.current === 'hydrating') {
+        await hydrationPromiseRef.current;
+      }
+      if (storageModeRef.current !== 'idb') return;
+      const res = await taskFn();
+      if (res && !res.ok && onFailure) {
+        onFailure(res);
+      }
+    };
+    run();
+  }, []);
+
   const handleFragmentsChange = useCallback(
     (nextFragments, { added = false } = {}) => {
       const today = getTodayKey();
       const targetDate = editingDate || today;
       const lateHit = added && isLateNightNow();
+      const curExisting = stateRef.current.entries?.[targetDate];
+      const updatedSavedEntry = curExisting
+        ? {
+            ...curExisting,
+            fragments: nextFragments,
+            updatedAt: new Date().toISOString(),
+          }
+        : null;
+      if (updatedSavedEntry) {
+        stateRef.current = {
+          ...stateRef.current,
+          entries: { ...stateRef.current.entries, [targetDate]: updatedSavedEntry },
+        };
+      }
+
       setState((prev) => {
         const existingEntry = prev.entries[targetDate];
-        const nextEntries = existingEntry
+        const nextEntryForDate = existingEntry
+          ? {
+              ...existingEntry,
+              fragments: nextFragments,
+              updatedAt: updatedSavedEntry?.updatedAt || new Date().toISOString(),
+            }
+          : null;
+        const nextEntries = nextEntryForDate
           ? {
               ...prev.entries,
-              [targetDate]: {
-                ...existingEntry,
-                fragments: nextFragments,
-                updatedAt: new Date().toISOString(),
-              },
+              [targetDate]: nextEntryForDate,
             }
           : prev.entries;
 
         if (!added) {
-          return existingEntry ? { ...prev, entries: nextEntries } : prev;
+          return nextEntryForDate ? { ...prev, entries: nextEntries } : prev;
         }
 
         const prevAch = normalizeAchievements(prev.achievements);
@@ -407,8 +608,19 @@ export default function App() {
         enqueueAchievementToasts(events);
         return { ...nextState, achievements };
       });
+      if (updatedSavedEntry) {
+        persistIdbWhenReady(
+          () => saveSingleEntryToIdb(updatedSavedEntry),
+          (res) =>
+            setStorageWarning(
+              res.quotaExceeded
+                ? '本地存储空间不足，碎片速记可能未写入磁盘，建议立即导出备份。'
+                : `碎片速记持久化失败：${res.error || '存储受限'}`
+            )
+        );
+      }
     },
-    [editingDate, draftEntry, enqueueAchievementToasts]
+    [editingDate, draftEntry, enqueueAchievementToasts, persistIdbWhenReady]
   );
 
   const handleMedalDevAction = useCallback(
@@ -862,6 +1074,7 @@ export default function App() {
   useEffect(
     () => () => {
       if (exitToastTimerRef.current) clearTimeout(exitToastTimerRef.current);
+      if (savedFlashTimerRef.current) clearTimeout(savedFlashTimerRef.current);
     },
     []
   );
@@ -976,6 +1189,7 @@ export default function App() {
 
   const handleUpdateDraft = (patch) => {
     draftDirtyRef.current = true;
+    if (saveError) setSaveError('');
     const stamped =
       patch && Object.prototype.hasOwnProperty.call(patch, 'statusValue')
         ? { ...patch, sanityUpdatedAt: Date.now() }
@@ -987,6 +1201,7 @@ export default function App() {
     draftDirtyRef.current = false;
     clearDraftEntry();
     setDraftRestored(false);
+    setSaveError('');
     const existing = state.entries[editingDate];
     const targetMax = state.theme === 'prts' ? 135 : 100;
     setDraftEntry(
@@ -1000,8 +1215,13 @@ export default function App() {
     );
   };
 
-  const handleSaveEntry = () => {
-    const max = state.theme === 'prts' ? 135 : 100;
+  const handleSaveEntry = async () => {
+    if (storageModeRef.current === 'hydrating') {
+      await hydrationPromiseRef.current;
+    }
+
+    const prev = stateRef.current;
+    const max = prev.theme === 'prts' ? 135 : 100;
     const lateHit = isLateNightNow();
     const baseEntry = attachBroadcastForDate(
       {
@@ -1011,42 +1231,87 @@ export default function App() {
         statusMax: max,
         updatedAt: new Date().toISOString(),
       },
-      state.broadcasts,
+      prev.broadcasts,
       editingDate
     );
     const finalized = enrichEntryMemory(baseEntry);
+    const attachedFinal = attachBroadcastForDate(finalized, prev.broadcasts, editingDate);
+
+    const prevAch = normalizeAchievements(prev.achievements);
+    const withCheckIn = addCheckInDate(prevAch, editingDate);
+    const candidateState = {
+      ...prev,
+      entries: {
+        ...prev.entries,
+        [editingDate]: attachedFinal,
+      },
+      achievements: {
+        ...withCheckIn,
+        stats: {
+          ...withCheckIn.stats,
+          lateNightCount: (withCheckIn.stats.lateNightCount || 0) + (lateHit ? 1 : 0),
+        },
+      },
+    };
+    const { achievements, events } = evaluateAchievements(candidateState, {
+      currentEntry: attachedFinal,
+    });
+    const nextState = { ...candidateState, achievements };
+
+    // 显式等待持久化确认：写入失败时绝不显示“已保存 / 已归档”，并保留草稿
+    let persistOk = false;
+    let errMsg = '';
+    if (storageModeRef.current === 'idb') {
+      const idbRes = await saveSingleEntryToIdb(attachedFinal);
+      const prefRes = idbRes.ok ? saveState(nextState, { lightOnly: true }) : { ok: true };
+      if (idbRes.ok && prefRes.ok) {
+        persistOk = true;
+      } else {
+        const quota = Boolean(idbRes.quotaExceeded || prefRes.quotaExceeded);
+        errMsg = quota
+          ? '本地存储空间不足，保存失败，请导出备份后清理空间'
+          : `保存失败（${idbRes.error || prefRes.error || '存储写入受限'}），内容已保留在编辑框`;
+      }
+    } else {
+      const lsRes = saveState(nextState, { lightOnly: false });
+      if (lsRes.ok) {
+        persistOk = true;
+      } else {
+        errMsg = lsRes.quotaExceeded
+          ? '本地存储空间不足，保存失败，请导出备份后清理空间'
+          : `保存失败（${lsRes.error || '存储写入受限'}），内容已保留在编辑框`;
+      }
+    }
+
+    if (!persistOk) {
+      setSavedFlash(false);
+      setSaveError(errMsg);
+      setStorageWarning(errMsg);
+      return false;
+    }
+
     draftDirtyRef.current = false;
     clearDraftEntry();
     setDraftRestored(false);
-    setDraftEntry(finalized);
-    setState((prev) => {
-      const prevAch = normalizeAchievements(prev.achievements);
-      const withCheckIn = addCheckInDate(prevAch, editingDate);
-      const nextState = {
-        ...prev,
-        entries: {
-          ...prev.entries,
-          [editingDate]: attachBroadcastForDate(finalized, prev.broadcasts, editingDate),
-        },
-        achievements: {
-          ...withCheckIn,
-          stats: {
-            ...withCheckIn.stats,
-            lateNightCount: (withCheckIn.stats.lateNightCount || 0) + (lateHit ? 1 : 0),
-          },
-        },
-      };
-      const { achievements, events } = evaluateAchievements(nextState, { currentEntry: finalized });
-      enqueueAchievementToasts(events);
-      return { ...nextState, achievements };
-    });
+    setSaveError('');
+    setStorageWarning('');
+    setDraftEntry(attachedFinal);
+    stateRef.current = nextState;
+    setState(nextState);
+    enqueueAchievementToasts(events);
     setSavedFlash(true);
-    setTimeout(() => setSavedFlash(false), 1800);
+    if (savedFlashTimerRef.current) clearTimeout(savedFlashTimerRef.current);
+    savedFlashTimerRef.current = setTimeout(() => {
+      setSavedFlash(false);
+      savedFlashTimerRef.current = null;
+    }, 1800);
+    return true;
   };
 
   const handleCommitEntry = useCallback(
     (entryToCommit) => {
-      const max = state.theme === 'prts' ? 135 : 100;
+      const curState = stateRef.current;
+      const max = curState.theme === 'prts' ? 135 : 100;
       const targetDate = entryToCommit?.date || editingDate;
       const baseEntry = attachBroadcastForDate(
         {
@@ -1056,33 +1321,54 @@ export default function App() {
           statusMax: max,
           updatedAt: new Date().toISOString(),
         },
-        state.broadcasts,
+        curState.broadcasts,
         targetDate
       );
       const finalized = enrichEntryMemory(baseEntry);
+      const committedEntry = attachBroadcastForDate(finalized, curState.broadcasts, targetDate);
+      stateRef.current = {
+        ...curState,
+        entries: {
+          ...curState.entries,
+          [targetDate]: committedEntry,
+        },
+      };
       if (targetDate === editingDate) {
         draftDirtyRef.current = false;
         clearDraftEntry();
         setDraftRestored(false);
+        setSaveError('');
       }
-      setDraftEntry((prev) => (prev.date === targetDate ? finalized : prev));
+      setDraftEntry((prev) => (prev.date === targetDate ? committedEntry : prev));
       setState((prev) => {
         const withCheckIn = addCheckInDate(prev.achievements, targetDate);
+        const latestAttached = attachBroadcastForDate(finalized, prev.broadcasts, targetDate);
         const nextState = {
           ...prev,
           entries: {
             ...prev.entries,
-            [targetDate]: attachBroadcastForDate(finalized, prev.broadcasts, targetDate),
+            [targetDate]: latestAttached,
           },
           achievements: withCheckIn,
         };
-        const { achievements, events } = evaluateAchievements(nextState, { currentEntry: finalized });
+        const { achievements, events } = evaluateAchievements(nextState, {
+          currentEntry: latestAttached,
+        });
         enqueueAchievementToasts(events);
         return { ...nextState, achievements };
       });
-      return finalized;
+      persistIdbWhenReady(
+        () => saveSingleEntryToIdb(committedEntry),
+        (res) =>
+          setStorageWarning(
+            res.quotaExceeded
+              ? '本地存储空间不足，归档写入失败，请立即导出备份。'
+              : `归档写入失败：${res.error || '存储受限'}`
+          )
+      );
+      return committedEntry;
     },
-    [state.theme, state.broadcasts, editingDate, enqueueAchievementToasts]
+    [editingDate, enqueueAchievementToasts, persistIdbWhenReady]
   );
 
   // 零输入·自动生成今日简报：汇总自动采集数据 -> DeepSeek 写今日回顾 -> 归档 -> 触发晚间播报
@@ -1188,6 +1474,20 @@ export default function App() {
         ? { ...prev, keywords: keywords || prev.keywords, summary: summary || prev.summary }
         : prev
     );
+    const curExisting = stateRef.current.entries?.[dateKey];
+    const updatedEntry = curExisting
+      ? {
+          ...curExisting,
+          keywords: keywords || curExisting.keywords,
+          summary: summary || curExisting.summary,
+        }
+      : null;
+    if (updatedEntry) {
+      stateRef.current = {
+        ...stateRef.current,
+        entries: { ...stateRef.current.entries, [dateKey]: updatedEntry },
+      };
+    }
     setState((prev) => {
       const existing = prev.entries[dateKey];
       if (!existing) return prev;
@@ -1203,6 +1503,9 @@ export default function App() {
         },
       };
     });
+    if (updatedEntry) {
+      persistIdbWhenReady(() => saveSingleEntryToIdb(updatedEntry));
+    }
   };
 
   const handleAddBodyTag = (tag) => {
@@ -1261,11 +1564,15 @@ export default function App() {
   });
 
   const handleDeleteEntry = (dateKey) => {
+    const nextRefEntries = { ...(stateRef.current.entries || {}) };
+    delete nextRefEntries[dateKey];
+    stateRef.current = { ...stateRef.current, entries: nextRefEntries };
     setState((prev) => {
       const copy = { ...prev.entries };
       delete copy[dateKey];
       return { ...prev, entries: copy };
     });
+    persistIdbWhenReady(() => deleteSingleEntryFromIdb(dateKey));
     if (dateKey === editingDate) {
       draftDirtyRef.current = false;
       clearDraftEntry();
@@ -1294,12 +1601,26 @@ export default function App() {
   };
 
   const handleSetAvatar = (personaId, dataUrl) => {
+    const nextAvatars = { ...(stateRef.current.avatars || {}) };
+    if (dataUrl) nextAvatars[personaId] = dataUrl;
+    else delete nextAvatars[personaId];
+    stateRef.current = { ...stateRef.current, avatars: nextAvatars };
+
     setState((prev) => {
       const next = { ...(prev.avatars || {}) };
       if (dataUrl) next[personaId] = dataUrl;
       else delete next[personaId];
       return { ...prev, avatars: next };
     });
+    persistIdbWhenReady(
+      () => saveAvatarsToIdb(nextAvatars),
+      (res) =>
+        setStorageWarning(
+          res.quotaExceeded
+            ? '本地存储空间不足，头像可能未保存，建议更换更小的图片。'
+            : `头像保存失败：${res.error || '存储受限'}`
+        )
+    );
   };
 
   const handleAddBroadcast = (record) => {
@@ -1309,6 +1630,25 @@ export default function App() {
         prev.date === record.date ? { ...prev, savedBroadcast: snapshot } : prev
       );
     }
+    const curState = stateRef.current;
+    const nextBroadcasts = [record, ...(curState.broadcasts || [])].slice(0, 30);
+    const curEntryForDate = record?.date ? curState.entries?.[record.date] : null;
+    const updatedDateEntry =
+      snapshot && record?.date
+        ? {
+            ...(curEntryForDate || createEmptyEntry(record.date, curState.theme)),
+            savedBroadcast: snapshot,
+            updatedAt: curEntryForDate?.updatedAt || record.createdAt || new Date().toISOString(),
+          }
+        : null;
+    stateRef.current = {
+      ...curState,
+      broadcasts: nextBroadcasts,
+      ...(updatedDateEntry && record?.date
+        ? { entries: { ...curState.entries, [record.date]: updatedDateEntry } }
+        : {}),
+    };
+
     setState((prev) => {
       const next = [record, ...prev.broadcasts].slice(0, 30);
       // Automatically prune orphaned IndexedDB audio blobs outside the kept 30 records
@@ -1344,24 +1684,86 @@ export default function App() {
         achievements,
       };
     });
+    persistIdbWhenReady(
+      async () => {
+        const ops = [saveBroadcastsToIdb(nextBroadcasts)];
+        if (updatedDateEntry) ops.push(saveSingleEntryToIdb(updatedDateEntry));
+        const results = await Promise.all(ops);
+        return results.find((r) => r && !r.ok) || { ok: true };
+      },
+      (failed) =>
+        setStorageWarning(
+          failed.quotaExceeded
+            ? '本地存储空间不足，播报记录可能未写入磁盘，建议导出备份。'
+            : `播报持久化失败：${failed.error || '存储受限'}`
+        )
+    );
   };
 
-  const handleRestoreBackup = (normalizedState) => {
+  const handleRestoreBackup = async (normalizedState) => {
+    if (storageModeRef.current === 'hydrating') {
+      await hydrationPromiseRef.current;
+    }
+
+    const prev = stateRef.current;
+    const merged = {
+      ...normalizedState,
+      version: CURRENT_SCHEMA_VERSION,
+      idbMigrated: storageModeRef.current === 'idb',
+      // 若旧版备份不含时光胶囊元数据，则保留本机已有胶囊元数据，避免孤立本机录音 Blob
+      capsules:
+        normalizedState.capsules?.length > 0 ? normalizedState.capsules : prev.capsules || [],
+    };
+    const { achievements } = evaluateAchievements(merged, { silent: true });
+    const nextState = { ...merged, achievements };
+
+    // 先持久化再切状态，确保备份恢复原子落盘
+    if (storageModeRef.current === 'idb') {
+      const idbRes = await saveHeavyStateToIdb({
+        entries: nextState.entries,
+        broadcasts: nextState.broadcasts,
+        avatars: nextState.avatars,
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+      });
+      if (!idbRes.ok) {
+        const msg = idbRes.quotaExceeded
+          ? '存储空间不足，无法写入备份数据，请清理空间后重试'
+          : `备份写入 IndexedDB 失败：${idbRes.error || '存储受限'}`;
+        setStorageWarning(msg);
+        return { ok: false, error: msg };
+      }
+      const prefRes = saveState(nextState, { lightOnly: true });
+      if (!prefRes.ok) {
+        const msg = `配置写入失败：${prefRes.error || '存储受限'}`;
+        setStorageWarning(msg);
+        return { ok: false, error: msg };
+      }
+    } else {
+      const lsRes = saveState(nextState, { lightOnly: false });
+      if (!lsRes.ok) {
+        const msg = lsRes.quotaExceeded
+          ? '本地存储空间不足，无法写入完整备份'
+          : `备份写入失败：${lsRes.error || '存储受限'}`;
+        setStorageWarning(msg);
+        return { ok: false, error: msg };
+      }
+    }
+
+    // 清理与恢复后播报列表不再匹配的孤立 TTS 音频缓存
+    pruneCachedAudio((nextState.broadcasts || []).map((b) => b.id));
+
     draftDirtyRef.current = false;
     clearDraftEntry();
     setDraftRestored(false);
+    setSaveError('');
+    setStorageWarning('');
     setStopAudioSignal((n) => n + 1);
-    setState((prev) => {
-      const merged = {
-        ...normalizedState,
-        capsules: normalizedState.capsules?.length ? normalizedState.capsules : prev.capsules || [],
-      };
-      const { achievements } = evaluateAchievements(merged, { silent: true });
-      return { ...merged, achievements };
-    });
+    stateRef.current = nextState;
+    setState(nextState);
+
     const today = getTodayKey();
-    const existing = normalizedState.entries?.[today];
-    const targetMax = normalizedState.theme === 'prts' ? 135 : 100;
+    const existing = nextState.entries?.[today];
+    const targetMax = nextState.theme === 'prts' ? 135 : 100;
     setEditingDate(today);
     setDraftEntry(
       existing
@@ -1374,21 +1776,27 @@ export default function App() {
             ),
             statusMax: targetMax,
           }
-        : createEmptyEntry(today, normalizedState.theme)
+        : createEmptyEntry(today, nextState.theme)
     );
+    return { ok: true, error: null };
   };
 
   const handleResetAll = () => {
     draftDirtyRef.current = false;
     setDraftRestored(false);
-    setStorageWarning(false);
+    setSaveError('');
+    setStorageWarning('');
     setStopAudioSignal((n) => n + 1);
     clearAllStorage();
     clearAudioCache();
     clearAllCapsuleAudio();
     cancelMorningNotification();
     clearNativeDeviceData();
-    const fresh = createDefaultState();
+    const fresh = {
+      ...createDefaultState(),
+      idbMigrated: storageModeRef.current === 'idb',
+    };
+    stateRef.current = fresh;
     setState(fresh);
     const today = getTodayKey();
     setEditingDate(today);
@@ -1453,8 +1861,8 @@ export default function App() {
           <div className="space-y-2 pt-1">
             <button
               type="button"
-              onClick={() => {
-                const ok = exportRawLocalStorageBackup(corruptedState.backupKey);
+              onClick={async () => {
+                const ok = await exportRawLocalStorageBackup(corruptedState.backupKey);
                 if (ok) {
                   setCorruptedState((prev) => ({ ...prev, exported: true }));
                 }
@@ -1674,18 +2082,20 @@ export default function App() {
         {isPrts && <div className="prts-stripe hidden w-full md:block" />}
         {storageWarning && (
           <div className="flex flex-wrap items-center justify-between gap-2 bg-danger/15 px-4 py-2 text-[0.6875rem] text-danger">
-            <span>本地存储空间不足，当前改动可能未保存，建议立即导出备份。</span>
+            <span>{storageWarning}</span>
             <div className="flex items-center gap-3 shrink-0">
               <button
                 type="button"
-                onClick={() => exportRawLocalStorageBackup()}
+                onClick={() => {
+                  exportRawLocalStorageBackup();
+                }}
                 className="font-medium underline"
               >
                 导出备份
               </button>
               <button
                 type="button"
-                onClick={() => setStorageWarning(false)}
+                onClick={() => setStorageWarning('')}
                 className="underline opacity-80"
               >
                 知道了
@@ -1789,6 +2199,7 @@ export default function App() {
             onGoBroadcast={() => navigateTab('broadcast')}
             onBackToToday={handleBackToToday}
             savedFlash={savedFlash}
+            saveError={saveError}
           />
         )}
 

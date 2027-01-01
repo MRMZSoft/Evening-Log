@@ -26,6 +26,7 @@ export function DataManageDrawer({
   const [includeKeysInBackup, setIncludeKeysInBackup] = useState(false);
   const [dataFeedback, setDataFeedback] = useState(null);
   const [restorePreview, setRestorePreview] = useState(null);
+  const [restoreBusy, setRestoreBusy] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [exportLoc, setExportLoc] = useState({ configured: false, displayName: '', mode: 'download' });
   const [exportBusy, setExportBusy] = useState(false);
@@ -136,15 +137,32 @@ export function DataManageDrawer({
     }
   };
 
-  const handleConfirmRestore = () => {
-    if (!restorePreview?.normalized) return;
-    onRestoreBackup?.(restorePreview.normalized);
-    const { entries, schedules, anniversaries, customPersonas } = restorePreview.stats;
-    setRestorePreview(null);
-    setDataFeedback({
-      type: 'ok',
-      msg: `已恢复 ${entries} 篇日记、${schedules} 条日程、${anniversaries} 个纪念日、${customPersonas} 套风格`,
-    });
+  const handleConfirmRestore = async () => {
+    if (!restorePreview?.normalized || restoreBusy) return;
+    setRestoreBusy(true);
+    try {
+      const res = await onRestoreBackup?.(restorePreview.normalized);
+      if (res && res.ok === false) {
+        setDataFeedback({
+          type: 'err',
+          msg: res.error || '恢复写入本地存储失败，未修改现有数据',
+        });
+        setRestorePreview(null);
+        return;
+      }
+      const { entries, schedules, anniversaries, customPersonas } = restorePreview.stats;
+      const warnSuffix =
+        restorePreview.warnings?.length > 0
+          ? `（校验时已自动清理 ${restorePreview.warnings.length} 类异常项）`
+          : '';
+      setRestorePreview(null);
+      setDataFeedback({
+        type: 'ok',
+        msg: `已恢复 ${entries} 篇日记、${schedules} 条日程、${anniversaries} 个纪念日、${customPersonas} 套风格${warnSuffix}`,
+      });
+    } finally {
+      setRestoreBusy(false);
+    }
   };
 
   return (
@@ -338,12 +356,23 @@ export function DataManageDrawer({
                 </span>
               </div>
             </div>
+            {restorePreview.stats.capsules > 0 && (
+              <div className="rounded-xl bg-bg/50 px-3 py-2 text-[0.6875rem] leading-relaxed text-ink-muted">
+                注：备份仅包含时光胶囊元数据，录音音频仍保留在原录制设备的本地 IndexedDB。
+              </div>
+            )}
+            {restorePreview.warnings?.length > 0 && (
+              <div className="rounded-xl bg-danger/10 px-3 py-2 text-[0.6875rem] leading-relaxed text-danger">
+                校验提示：{restorePreview.warnings.join('；')}
+              </div>
+            )}
             <button
               type="button"
               onClick={handleConfirmRestore}
-              className="theme-btn-primary w-full py-2.5 font-medium"
+              disabled={restoreBusy}
+              className="theme-btn-primary w-full py-2.5 font-medium disabled:opacity-50"
             >
-              确认恢复并覆盖
+              {restoreBusy ? '正在写入本地存储…' : '确认恢复并覆盖'}
             </button>
             <button
               type="button"

@@ -16,8 +16,8 @@ export class ErrorBoundary extends React.Component {
     console.error('Unhandled application error:', error, errorInfo);
   }
 
-  handleExportRaw = () => {
-    const ok = exportRawLocalStorageBackup();
+  handleExportRaw = async () => {
+    const ok = await exportRawLocalStorageBackup();
     if (ok) {
       this.setState({ exported: true });
     }

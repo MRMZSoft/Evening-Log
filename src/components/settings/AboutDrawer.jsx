@@ -141,7 +141,7 @@ export function AboutDrawer({
             </div>
           )}
           <p className="leading-relaxed text-ink-secondary">
-            原作者 {APP_AUTHOR_NAME} · 现由 {APP_ORG_NAME} 持续维护
+            作者 {APP_AUTHOR_NAME} · 现由 {APP_ORG_NAME} 持续维护
           </p>
         </div>
 
@@ -158,7 +158,7 @@ export function AboutDrawer({
             </a>
           </div>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-ink-muted">原作者邮箱</span>
+            <span className="text-ink-muted">作者邮箱</span>
             <span className="metric-num select-all text-ink">sde123dtgf@gmail.com</span>
           </div>
           <div className="flex items-center justify-between gap-2">
@@ -172,6 +172,7 @@ export function AboutDrawer({
         </div>
 
         <div className="space-y-1.5 text-center leading-relaxed text-ink-secondary">
+          <p>致谢:默然茂芝(MRMZ)</p>
           <p>制作不易，喜欢的话可以点个 Star 支持哦！</p>
           <p className="inline-flex items-center justify-center gap-1 text-accent">
             <Heart className="h-3.5 w-3.5 fill-current" />

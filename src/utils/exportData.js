@@ -1,8 +1,8 @@
-import { BUILTIN_PERSONAS, DEFAULT_API_CONFIG, DEFAULT_TTS_CONFIG, DEFAULT_WEATHER_CONFIG } from '../data/presets';
+import { DEFAULT_API_CONFIG, DEFAULT_TTS_CONFIG, DEFAULT_WEATHER_CONFIG } from '../data/presets';
 import { getTodayKey } from './date';
 import { createDefaultState } from './storage';
 import { writeExportFile } from './exportLocation';
-import { normalizeAchievements } from './achievementEngine';
+import { CURRENT_SCHEMA_VERSION, migrateAndValidateState } from './schema';
 
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 
@@ -100,11 +100,13 @@ export async function exportEntriesToMarkdown(entries = {}, userName = '') {
 export async function exportFullBackupJson(state, { includeApiKeys = false } = {}) {
   const payload = {
     app: 'evening-diary-broadcast',
-    backupVersion: 2,
+    backupVersion: 3,
+    schemaVersion: CURRENT_SCHEMA_VERSION,
     exportedAt: new Date().toISOString(),
     includesApiKeys: Boolean(includeApiKeys),
     data: {
       ...state,
+      version: CURRENT_SCHEMA_VERSION,
       apiConfig: {
         ...DEFAULT_API_CONFIG,
         ...(state.apiConfig || {}),
@@ -131,14 +133,16 @@ export async function exportFullBackupJson(state, { includeApiKeys = false } = {
   });
 }
 
-// 校验并解析导入的 JSON 备份文件（兼容新版 { data: ... } 和旧版扁平结构）
+// 校验并解析导入的 JSON 备份文件（兼容 v1 扁平结构与 v2/v3 { data: ... } 包装结构）
 export function parseBackupJson(rawText) {
   const parsed = JSON.parse(rawText);
-  if (!parsed || typeof parsed !== 'object') {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new Error('备份文件格式无效：根节点必须是 JSON 对象。');
   }
   const source =
-    parsed.data && typeof parsed.data === 'object' ? parsed.data : parsed;
+    parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data)
+      ? parsed.data
+      : parsed;
 
   const hasKnownField =
     'entries' in source ||
@@ -151,87 +155,9 @@ export function parseBackupJson(rawText) {
     throw new Error('未在文件中识别到日记、日程、纪念日或风格包数据。');
   }
 
-  const rawApi = source.apiConfig && typeof source.apiConfig === 'object' ? source.apiConfig : {};
-  const inferredProvider =
-    rawApi.provider ||
-    (!rawApi.baseUrl || String(rawApi.baseUrl).includes('api.deepseek.com')
-      ? 'deepseek'
-      : String(rawApi.baseUrl).includes('api.openai.com')
-        ? 'openai'
-        : String(rawApi.baseUrl).includes('siliconflow')
-          ? 'siliconflow'
-          : String(rawApi.baseUrl).includes('bigmodel.cn')
-            ? 'zhipu'
-            : 'custom');
-  const mergedKeysByProvider = {
-    ...(rawApi.keysByProvider && typeof rawApi.keysByProvider === 'object'
-      ? rawApi.keysByProvider
-      : {}),
-  };
-  if (rawApi.apiKey?.trim() && !mergedKeysByProvider[inferredProvider]) {
-    mergedKeysByProvider[inferredProvider] = rawApi.apiKey;
-  }
-
-  const defaults = createDefaultState();
-  const normalized = {
-    ...defaults,
-    ...source,
-    apiConfig: {
-      ...DEFAULT_API_CONFIG,
-      ...rawApi,
-      provider: inferredProvider,
-      keysByProvider: mergedKeysByProvider,
-    },
-    weatherConfig: {
-      ...DEFAULT_WEATHER_CONFIG,
-      ...(source.weatherConfig || {}),
-    },
-    ttsConfig: {
-      ...DEFAULT_TTS_CONFIG,
-      ...(source.ttsConfig || {}),
-    },
-    ambientConfig: {
-      ...defaults.ambientConfig,
-      ...(source.ambientConfig || {}),
-      enabled: false,
-    },
-    customPersonas: Array.isArray(source.customPersonas) ? source.customPersonas : [],
-    customBodyTags: Array.isArray(source.customBodyTags) ? source.customBodyTags : [],
-    entries: source.entries && typeof source.entries === 'object' ? source.entries : {},
-    broadcasts: Array.isArray(source.broadcasts) ? source.broadcasts : [],
-    schedules: Array.isArray(source.schedules) ? source.schedules : [],
-    anniversaries: Array.isArray(source.anniversaries) ? source.anniversaries : [],
-    avatars: source.avatars && typeof source.avatars === 'object' ? source.avatars : {},
-    easterEggUnlocked: Boolean(source.easterEggUnlocked),
-    flipToMuteEnabled: source.flipToMuteEnabled !== false,
-    quoteConfig: {
-      ...defaults.quoteConfig,
-      ...(source.quoteConfig || {}),
-      customQuotes: Array.isArray(source.quoteConfig?.customQuotes)
-        ? source.quoteConfig.customQuotes
-        : [],
-    },
-    morningPushConfig: {
-      ...defaults.morningPushConfig,
-      ...(source.morningPushConfig || {}),
-    },
-    chargeInviteConfig: {
-      ...defaults.chargeInviteConfig,
-      ...(source.chargeInviteConfig || {}),
-    },
-    capsules: Array.isArray(source.capsules) ? source.capsules : [],
-    achievements: normalizeAchievements(source.achievements),
-    onboardingCompleted: true,
-  };
-
-  // Preserve valid active persona ID
-  const validPersonaIds = new Set([
-    ...BUILTIN_PERSONAS.map((p) => p.id),
-    ...normalized.customPersonas.map((p) => p.id),
-  ]);
-  if (!validPersonaIds.has(normalized.activePersonaId)) {
-    normalized.activePersonaId = BUILTIN_PERSONAS[0].id;
-  }
+  const { state: normalized, warnings } = migrateAndValidateState(source, createDefaultState(), {
+    forBackup: true,
+  });
 
   const unlockedMedalsCount = Object.values(normalized.achievements?.medals || {}).filter(
     (m) => Boolean(m?.unlockedAt)
@@ -254,5 +180,5 @@ export function parseBackupJson(rawText) {
     ),
   };
 
-  return { normalized, stats, exportedAt: parsed.exportedAt || null };
+  return { normalized, stats, warnings, exportedAt: parsed.exportedAt || null };
 }
