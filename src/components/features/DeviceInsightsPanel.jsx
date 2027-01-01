@@ -120,7 +120,7 @@ export function DeviceInsightsPanel({
               </span>
             </div>
             <p className="text-[0.6875rem] text-ink-muted">
-              统计今日亮屏与 22:00 后用屏时长
+              统计今日亮屏与夜间（22:00–02:00）用屏时长
             </p>
           </div>
         </div>
@@ -157,7 +157,7 @@ export function DeviceInsightsPanel({
               </span>
             </div>
             <p className="text-[0.6875rem] text-ink-muted">
-              监听音乐播放通知，识别今日一歌
+              监听音乐播放通知识别今日一歌（次数为基于通知栏的启发式估算）
             </p>
           </div>
         </div>

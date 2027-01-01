@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Heart, Music, Pause, Play, Sparkles } from 'lucide-react';
 import { SideDrawer } from '@/components/ui/SideDrawer';
 import { RhodesMark } from '@/components/ui/RhodesMark';
+import { useAudioSession } from '@/contexts/AudioContext';
 import {
   APP_AUTHOR_NAME,
   APP_DISPLAY_NAME,
@@ -21,6 +22,7 @@ export function AboutDrawer({
   onPauseAmbientForAbout,
   onOpenMedalDevLab,
 }) {
+  const { beginSession, registerExternalStopper } = useAudioSession();
   const isPrts = theme === 'prts';
   const [aboutPlaying, setAboutPlaying] = useState(false);
   const [unlockToast, setUnlockToast] = useState(false);
@@ -49,13 +51,15 @@ export function AboutDrawer({
     }
   };
 
-  const stopAboutAudio = () => {
+  const stopAboutAudio = React.useCallback(() => {
     if (aboutAudioRef.current) {
       aboutAudioRef.current.pause();
       aboutAudioRef.current.currentTime = 0;
     }
     setAboutPlaying(false);
-  };
+  }, []);
+
+  useEffect(() => registerExternalStopper('about', stopAboutAudio), [registerExternalStopper, stopAboutAudio]);
 
   useEffect(() => {
     if (!open) {
@@ -64,7 +68,7 @@ export function AboutDrawer({
       setDevTapRemain(0);
       devTapRef.current = { count: 0, lastAt: 0 };
     }
-  }, [open]);
+  }, [open, stopAboutAudio]);
 
   useEffect(() => {
     return () => {
@@ -96,6 +100,7 @@ export function AboutDrawer({
       return;
     }
 
+    beginSession('about', { pauseAmbient: true, stopSpeech: true });
     onPauseAmbientForAbout?.();
     aboutAudioRef.current.play().catch(() => {});
     setAboutPlaying(true);

@@ -20,6 +20,7 @@
 -keep class com.yybeveninglog.app.WidgetUpdateHelper { *; }
 -keep class com.yybeveninglog.app.Widget2x2Provider { *; }
 -keep class com.yybeveninglog.app.Widget4x2Provider { *; }
+-keep class com.yybeveninglog.app.NativeTtsHelper { *; }
 
 # Uncomment this to preserve the line number information for
 # debugging stack traces.

@@ -35,6 +35,7 @@ import {
 import { fetchWeather, isWeatherCacheFresh } from '../services/weatherApi';
 import { synthesizeCloudTts } from '../services/ttsService';
 import {
+  deleteCachedAudio,
   getCachedAudio,
   listCachedAudioIds,
   saveCachedAudio,
@@ -50,7 +51,7 @@ import {
   getTodayUsageStats,
   isDeviceInsightsAvailable,
 } from '../services/deviceInsights';
-import { useSpeech } from '../hooks/useSpeech';
+import { useAudioSession } from '../contexts/AudioContext';
 import { useFlipToMute } from '../hooks/useFlipToMute';
 import { useMediaSession } from '../hooks/useMediaSession';
 import { hapticFlipMute, hapticTap } from '../utils/haptics';
@@ -100,7 +101,6 @@ export function BroadcastView({
   weatherConfig,
   ttsConfig,
   ambientConfig,
-  ambient,
   deviceInsights,
   dueCapsules = [],
   autoGenerateSignal = 0,
@@ -111,8 +111,6 @@ export function BroadcastView({
   broadcasts,
   ttsRate,
   ttsVoiceURI,
-  onVoiceActiveChange,
-  onBroadcastListened,
   onChangeTtsRate,
   onChangeTtsVoiceURI,
   onChangeWeatherCache,
@@ -132,17 +130,10 @@ export function BroadcastView({
   const cloudTtsReady =
     ttsConfig?.engine === 'cloud' && Boolean(ttsConfig?.apiKey?.trim());
 
-  const speech = useSpeech({
-    rate: ttsRate,
-    voiceURI: ttsVoiceURI,
-    onComplete: onBroadcastListened,
-  });
-
-  // Sync voice speaking state up to App for ambient audio ducking
-  useEffect(() => {
-    onVoiceActiveChange?.(speech.status === 'playing');
-    return () => onVoiceActiveChange?.(false);
-  }, [speech.status, onVoiceActiveChange]);
+  const { speech, ambient, activeOwner, beginSession, isSessionCurrent, stopAllAudio } =
+    useAudioSession();
+  const isBroadcastPlaying = activeOwner === 'broadcast' && speech.status === 'playing';
+  const isBroadcastPaused = activeOwner === 'broadcast' && speech.status === 'paused';
 
   const [loading, setLoading] = useState(false);
   const [ttsLoading, setTtsLoading] = useState(false);
@@ -269,18 +260,42 @@ export function BroadcastView({
     }
   }, [weatherConfig?.enabled, weatherConfig?.city, weatherConfig?.provider]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Unified playback helper: checks IndexedDB cache first -> cloud TTS -> browser fallback
+  // Unified playback helper: sessionToken + AbortController + IndexedDB meta-verified cache -> cloud TTS -> native/browser fallback
   const playBroadcastRecord = async (record, { allowCloudSynth = false, rateOverride } = {}) => {
     if (!record) return;
     setTtsNotice('');
     const targetRate = rateOverride ?? ttsRate;
+    const { token, signal } = beginSession('broadcast', {
+      withAbort: allowCloudSynth && cloudTtsReady,
+      stopSpeech: true,
+    });
 
-    const cached = await getCachedAudio(record.id);
+    const cacheMeta = cloudTtsReady
+      ? {
+          provider: ttsConfig?.provider || 'openai-compat',
+          voiceId: String(ttsConfig?.voiceId || '').trim() || 'nova',
+          text: record.text,
+        }
+      : { text: record.text };
+
+    const cached = await getCachedAudio(record.id, cacheMeta);
+    if (!isSessionCurrent(token)) return;
+
     if (cached?.blob) {
-      const ok = speech.playAudioBlob(cached.blob, targetRate, { fadeInMs: 500 });
-      if (ok) {
+      const playRes = await speech.playAudioBlob(cached.blob, targetRate, { fadeInMs: 500 });
+      if (!isSessionCurrent(token)) return;
+      if (playRes.ok) {
         setTtsNotice('正在播放本地缓存音频（未消耗 TTS 额度）');
         return;
+      }
+      if (playRes.reason === 'autoplay-blocked') {
+        setTtsNotice(playRes.message);
+        return;
+      }
+      if (playRes.reason === 'corrupted') {
+        await deleteCachedAudio(record.id);
+        await refreshCachedIds();
+        setTtsNotice('检测到本地音频缓存损坏，已自动清理并切换重试…');
       }
     }
 
@@ -291,31 +306,48 @@ export function BroadcastView({
           text: record.text,
           ttsConfig,
           rate: targetRate,
+          signal,
         });
+        if (!isSessionCurrent(token)) return;
         await saveCachedAudio({
           id: record.id,
           blob,
           mimeType,
           text: record.text,
           provider: ttsConfig.provider,
-          voiceId: ttsConfig.voiceId,
+          voiceId: String(ttsConfig.voiceId || '').trim() || 'nova',
         });
         await refreshCachedIds();
-        const ok = speech.playAudioBlob(blob, targetRate, { fadeInMs: 500 });
-        if (ok) {
+        if (!isSessionCurrent(token)) return;
+        const playRes = await speech.playAudioBlob(blob, targetRate, { fadeInMs: 500 });
+        if (!isSessionCurrent(token)) return;
+        if (playRes.ok) {
           setTtsNotice('云端语音已生成并缓存至本地 IndexedDB');
-          setTtsLoading(false);
           return;
         }
+        if (playRes.reason === 'autoplay-blocked') {
+          setTtsNotice('云端语音已缓存，浏览器拦截了自动播放，请点击播放按钮收听');
+          return;
+        }
+        setTtsNotice(`云端音频播放失败，已尝试切换本地语音（${playRes.message || '未知错误'}）`);
       } catch (err) {
-        setTtsNotice(`云端 TTS 不可用，已切换浏览器语音兜底（${err?.message || '未知错误'}）`);
+        if (err?.name === 'AbortError' || !isSessionCurrent(token)) {
+          return;
+        }
+        setTtsNotice(`云端 TTS 不可用，已切换本地语音兜底（${err?.message || '未知错误'}）`);
       } finally {
-        setTtsLoading(false);
+        if (isSessionCurrent(token)) {
+          setTtsLoading(false);
+        }
       }
     }
 
-    if (speech.supported) {
-      speech.speak(record.text, targetRate, ttsVoiceURI, { preRollMs: 500 });
+    if (!isSessionCurrent(token)) return;
+
+    const localRes = await speech.speak(record.text, targetRate, ttsVoiceURI, { preRollMs: 500 });
+    if (!isSessionCurrent(token)) return;
+    if (!localRes?.ok && localRes?.reason !== 'cancelled') {
+      setTtsNotice(localRes?.message || speech.engineInfo.guidance || '当前环境不支持本地朗读，可在设置中接入云端 TTS。');
     }
   };
 
@@ -324,7 +356,7 @@ export function BroadcastView({
     hapticTap();
     setError('');
     setTtsNotice('');
-    speech.stop();
+    stopAllAudio({ keepAmbient: true });
     ambient?.ensureContext?.();
 
     // Immediately show loading feedback before any async weather or LLM calls
@@ -470,17 +502,18 @@ export function BroadcastView({
   useEffect(() => {
     if (!stopAudioSignal || stopAudioSignal === lastStopSignalRef.current) return;
     lastStopSignalRef.current = stopAudioSignal;
-    speech.stop();
+    stopAllAudio({ keepAmbient: true });
+    setTtsLoading(false);
     setTtsNotice('');
     setSelectedId(null);
     refreshCachedIds();
-  }, [stopAudioSignal, speech.stop, refreshCachedIds]);
+  }, [stopAudioSignal, stopAllAudio, refreshCachedIds]);
 
   const handlePlayToggle = async () => {
     if (!activeBroadcast) return;
     hapticTap();
     ambient?.ensureContext?.();
-    if (speech.status === 'playing' || speech.status === 'paused') {
+    if (isBroadcastPlaying || isBroadcastPaused) {
       speech.togglePause(activeBroadcast.text);
       return;
     }
@@ -500,16 +533,17 @@ export function BroadcastView({
 
   const handleSpeedChange = (newRate) => {
     onChangeTtsRate(newRate);
+    if (!isBroadcastPlaying) return;
     if (speech.playingSource === 'cloud') {
       speech.setPlaybackRate(newRate);
-    } else if (speech.status === 'playing' && activeBroadcast?.text) {
+    } else if (activeBroadcast?.text) {
       speech.speak(activeBroadcast.text, newRate, ttsVoiceURI, { preRollMs: 120 });
     }
   };
 
   const handleVoiceChange = (newURI) => {
     onChangeTtsVoiceURI(newURI);
-    if (speech.status === 'playing' && speech.playingSource === 'browser' && activeBroadcast?.text) {
+    if (isBroadcastPlaying && speech.playingSource === 'browser' && activeBroadcast?.text) {
       speech.speak(activeBroadcast.text, ttsRate, newURI, { preRollMs: 120 });
     }
   };
@@ -543,18 +577,18 @@ export function BroadcastView({
   const handleMediaPlay = useCallback(() => {
     if (!activeBroadcast) return;
     ambient?.ensureContext?.();
-    if (speech.status === 'paused') {
+    if (isBroadcastPaused) {
       speech.togglePause(activeBroadcast.text);
-    } else if (speech.status === 'idle') {
+    } else if (!isBroadcastPlaying) {
       playBroadcastRecord(activeBroadcast, { allowCloudSynth: cloudTtsReady });
     }
-  }, [activeBroadcast, ambient, speech, cloudTtsReady]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [activeBroadcast, ambient, speech, cloudTtsReady, isBroadcastPaused, isBroadcastPlaying]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleMediaPause = useCallback(() => {
-    if (speech.status === 'playing') {
+    if (isBroadcastPlaying) {
       speech.togglePause(activeBroadcast?.text);
     }
-  }, [speech, activeBroadcast?.text]);
+  }, [speech, activeBroadcast?.text, isBroadcastPlaying]);
 
   useMediaSession({
     title: activeBroadcast
@@ -562,15 +596,14 @@ export function BroadcastView({
       : '晚间简报',
     artist: activeBroadcast?.personaName || activePersona?.name || '晚间简报',
     album: isPrts ? 'RHODES ISLAND // PRTS' : '晚间简报 · Evening Log',
-    playbackState:
-      speech.status === 'playing'
-        ? 'playing'
-        : speech.status === 'paused'
-          ? 'paused'
-          : 'none',
+    playbackState: isBroadcastPlaying
+      ? 'playing'
+      : isBroadcastPaused
+        ? 'paused'
+        : 'none',
     onPlay: activeBroadcast ? handleMediaPlay : null,
     onPause: activeBroadcast ? handleMediaPause : null,
-    onStop: activeBroadcast ? speech.stop : null,
+    onStop: activeBroadcast ? () => stopAllAudio({ keepAmbient: true }) : null,
   });
 
   const currentAmbientLabel = (() => {
@@ -609,7 +642,7 @@ export function BroadcastView({
           {isPrts && <span className="meta-label text-[0.625rem] text-ink-muted">COM</span>}
         </div>
         <span className="metric-num text-[0.6875rem] text-ink-muted">
-          {cloudTtsReady ? '云端语音' : '本地语音'}
+          {speech.engineInfo.primaryLabel}
         </span>
       </section>
 
@@ -769,7 +802,7 @@ export function BroadcastView({
                   ? ` · 屏幕 ${formatMinutesCompact(deviceInsights.usageStats.totalMinutes)}`
                   : ''}
                 {(entry.dailySong?.title || deviceInsights?.songsData?.topSong?.title)
-                  ? ` · ♪ ${(entry.dailySong?.title || deviceInsights?.songsData?.topSong?.title).slice(0, 10)}`
+                  ? ` · ♪ ${String(entry.dailySong?.title || deviceInsights?.songsData?.topSong?.title || '').slice(0, 10)}`
                   : ''}
               </span>
               <span className="metric-num shrink-0">日记 {(entry.diary || '').trim().length} 字</span>
@@ -878,9 +911,20 @@ export function BroadcastView({
           {/* TTS Player Controls */}
           <div className="space-y-3 rounded-xl bg-card-elevated p-3.5">
             {!speech.supported && !activeIsCached && !cloudTtsReady ? (
-              <div className="flex items-center gap-2 text-xs text-ink-muted">
-                <VolumeX className="h-4 w-4 shrink-0" />
-                <span>当前环境不支持朗读，可在设置中接入云端 TTS。</span>
+              <div className="flex items-start justify-between gap-2 text-xs text-ink-muted">
+                <div className="flex items-start gap-2">
+                  <VolumeX className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span className="leading-relaxed">
+                    {speech.engineInfo.guidance || '当前环境不支持朗读，可在设置中接入云端 TTS。'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={onGoSettings}
+                  className="shrink-0 text-accent hover:underline"
+                >
+                  去设置
+                </button>
               </div>
             ) : (
               <>
@@ -891,11 +935,11 @@ export function BroadcastView({
                       onClick={handlePlayToggle}
                       disabled={ttsLoading}
                       className="theme-btn-primary flex h-10 w-10 items-center justify-center"
-                      aria-label={speech.status === 'playing' ? '暂停朗读' : '播放朗读'}
+                      aria-label={isBroadcastPlaying ? '暂停朗读' : '播放朗读'}
                     >
                       {ttsLoading ? (
                         <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : speech.status === 'playing' ? (
+                      ) : isBroadcastPlaying ? (
                         <Pause className="h-4 w-4" />
                       ) : (
                         <Play className="h-4 w-4 translate-x-[1px]" />
@@ -903,8 +947,11 @@ export function BroadcastView({
                     </button>
                     <button
                       type="button"
-                      onClick={speech.stop}
-                      disabled={speech.status === 'idle'}
+                      onClick={() => {
+                        stopAllAudio({ keepAmbient: true });
+                        setTtsLoading(false);
+                      }}
+                      disabled={!isBroadcastPlaying && !isBroadcastPaused && !ttsLoading}
                       className="theme-btn-ghost flex h-10 w-10 items-center justify-center disabled:opacity-35"
                       aria-label="停止朗读"
                     >
@@ -918,10 +965,10 @@ export function BroadcastView({
                       <span
                         key={i}
                         className={`w-1 rounded-full transition-colors ${
-                          speech.status === 'idle'
+                          !isBroadcastPlaying && !isBroadcastPaused
                             ? 'h-1.5 bg-ink-muted/35'
                             : 'eq-bar h-5 bg-accent'
-                        } ${speech.status === 'paused' ? 'paused' : ''}`}
+                        } ${isBroadcastPaused ? 'paused' : ''}`}
                         style={{ animationDelay: `${i * 0.11}s` }}
                       />
                     ))}
@@ -1271,7 +1318,8 @@ export function BroadcastView({
                       key={b.id}
                       type="button"
                       onClick={() => {
-                        speech.stop();
+                        stopAllAudio({ keepAmbient: true });
+                        setTtsLoading(false);
                         setTtsNotice('');
                         setSelectedId(b.id);
                       }}

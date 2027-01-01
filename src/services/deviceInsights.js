@@ -71,6 +71,28 @@ export async function openMediaSettings() {
   }
 }
 
+export async function checkExactAlarmPermission() {
+  if (!isDeviceInsightsAvailable()) return { granted: true, required: false, unsupported: true };
+  try {
+    const res = await NativeDeviceInsights.checkExactAlarmPermission();
+    return {
+      granted: Boolean(res?.granted),
+      required: Boolean(res?.required),
+    };
+  } catch {
+    return { granted: false, required: true, error: true };
+  }
+}
+
+export async function openExactAlarmSettings() {
+  if (!isDeviceInsightsAvailable()) return { opened: false, unsupported: true };
+  try {
+    return await NativeDeviceInsights.openExactAlarmSettings();
+  } catch {
+    return { opened: false, error: true };
+  }
+}
+
 export async function getTodaySongs() {
   if (!isDeviceInsightsAvailable()) {
     return { granted: false, unsupported: true, songs: [], topSong: null };
@@ -311,6 +333,80 @@ export function onWidgetAction(callback) {
     })
     .catch(() => {});
 
+  return () => {
+    cancelled = true;
+    handle?.remove?.();
+  };
+}
+
+// ===== Android 原生系统 TextToSpeech 桥接（彻底解决 WebView speechSynthesis 缺失/无声） =====
+
+export async function checkNativeTtsStatus() {
+  if (!isDeviceInsightsAvailable()) {
+    return { available: false, zhSupported: false, voiceCount: 0, engine: '', unsupported: true };
+  }
+  try {
+    const res = await NativeDeviceInsights.checkNativeTtsStatus();
+    return {
+      available: Boolean(res?.available),
+      zhSupported: Boolean(res?.zhSupported),
+      voiceCount: Number(res?.voiceCount) || 0,
+      engine: res?.engine || '',
+      reason: res?.reason || '',
+    };
+  } catch (err) {
+    return {
+      available: false,
+      zhSupported: false,
+      voiceCount: 0,
+      engine: '',
+      reason: err?.message || '原生 TTS 探测失败',
+    };
+  }
+}
+
+export async function speakNativeTts({ text, rate = 0.95, pitch = 1.0, utteranceId } = {}) {
+  if (!isDeviceInsightsAvailable()) {
+    return { started: false, reason: '非 Android 原生环境' };
+  }
+  try {
+    const res = await NativeDeviceInsights.speakNativeTts({
+      text: String(text || ''),
+      rate: Math.min(2.0, Math.max(0.5, Number(rate) || 0.95)),
+      pitch: Math.min(2.0, Math.max(0.5, Number(pitch) || 1.0)),
+      utteranceId: utteranceId || `utt_${Date.now()}`,
+    });
+    return {
+      started: Boolean(res?.started),
+      utteranceId: res?.utteranceId || utteranceId,
+      reason: res?.reason || '',
+    };
+  } catch (err) {
+    return { started: false, reason: err?.message || '原生 TTS 调用失败' };
+  }
+}
+
+export async function stopNativeTts() {
+  if (!isDeviceInsightsAvailable()) return { stopped: true };
+  try {
+    return await NativeDeviceInsights.stopNativeTts();
+  } catch {
+    return { stopped: false };
+  }
+}
+
+export function onNativeTtsEvent(callback) {
+  if (!isDeviceInsightsAvailable()) return () => {};
+  let handle = null;
+  let cancelled = false;
+  NativeDeviceInsights.addListener('nativeTtsEvent', (ev) => {
+    if (!cancelled && ev) callback?.(ev);
+  })
+    .then((h) => {
+      if (cancelled) h?.remove?.();
+      else handle = h;
+    })
+    .catch(() => {});
   return () => {
     cancelled = true;
     handle?.remove?.();

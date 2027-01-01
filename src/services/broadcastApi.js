@@ -29,7 +29,7 @@ async function fetchJsonWithTimeout(url, options, timeoutMs = 30000) {
     return await fetch(url, { ...options, signal: controller.signal });
   } catch (err) {
     if (err?.name === 'AbortError') {
-      throw new Error('请求超时，请检查网络或 API 地址。');
+      throw new Error('请求超时，请检查网络或 API 地址。', { cause: err });
     }
     throw err;
   } finally {
@@ -750,8 +750,8 @@ export function generateLocalMockBroadcast({
     ];
     const opening = openings[variant % openings.length];
 
-    let statusNote = '';
-    let closing = '';
+    let statusNote;
+    let closing;
     if (ratio < 0.25) {
       statusNote = `当前理智读数仅余 ${entry.statusValue} / ${max}，已经跌破医疗部允许的安全底线。任何继续作业的企图都只会带来判断力失准，这不是可以讨价还价的区间。`;
       const lowClosings = [
@@ -806,8 +806,8 @@ export function generateLocalMockBroadcast({
     ];
     const opening = openings[variant % openings.length];
 
-    let moodPart = '';
-    let closing = '';
+    let moodPart;
+    let closing;
     if (ratio < 0.25) {
       moodPart = `看到你的理智值只剩下 ${entry.statusValue} / ${max}，我的心都跟着揪起来了……今天一定撑过了非常吃力的事吧。`;
       const lowClosings = [

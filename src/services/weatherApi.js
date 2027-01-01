@@ -59,7 +59,7 @@ async function fetchWithTimeout(url, timeoutMs = 5500) {
     return await fetch(url, { signal: controller.signal });
   } catch (err) {
     if (err?.name === 'AbortError') {
-      throw new Error('天气接口请求超时，请稍后重试');
+      throw new Error('天气接口请求超时，请稍后重试', { cause: err });
     }
     throw err;
   } finally {

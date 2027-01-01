@@ -50,16 +50,47 @@ export async function saveCachedAudio(item) {
   }
 }
 
-export async function getCachedAudio(id) {
+// 校验缓存音频的 provider / voiceId / text 元数据是否与当前请求匹配，避免切换音色或文本变更后误播旧音频
+export function isCachedAudioMetaValid(record, expectedMeta = null) {
+  if (!record || !record.blob || record.blob.size === 0) return false;
+  if (!expectedMeta || typeof expectedMeta !== 'object') return true;
+  if (
+    expectedMeta.text !== undefined &&
+    String(record.text || '').trim() !== String(expectedMeta.text || '').trim()
+  ) {
+    return false;
+  }
+  if (
+    expectedMeta.provider !== undefined &&
+    expectedMeta.provider !== '' &&
+    String(record.provider || '') !== String(expectedMeta.provider)
+  ) {
+    return false;
+  }
+  if (
+    expectedMeta.voiceId !== undefined &&
+    expectedMeta.voiceId !== '' &&
+    String(record.voiceId || '') !== String(expectedMeta.voiceId)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export async function getCachedAudio(id, expectedMeta = null) {
   if (!id) return null;
   try {
     const db = await openDb();
-    return await new Promise((resolve, reject) => {
+    const record = await new Promise((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readonly');
       const req = tx.objectStore(STORE_NAME).get(id);
       req.onsuccess = () => resolve(req.result || null);
       req.onerror = () => reject(req.error);
     });
+    if (!isCachedAudioMetaValid(record, expectedMeta)) {
+      return null;
+    }
+    return record;
   } catch {
     return null;
   }
@@ -113,6 +144,21 @@ export async function pruneCachedAudio(keepIds = []) {
           }
         });
       };
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    return false;
+  }
+}
+
+export async function deleteCachedAudio(id) {
+  if (!id) return false;
+  try {
+    const db = await openDb();
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).delete(id);
       tx.oncomplete = () => resolve(true);
       tx.onerror = () => reject(tx.error);
     });

@@ -1,6 +1,7 @@
 package com.yybeveninglog.app;
 
 import android.app.Activity;
+import android.app.AlarmManager;
 import android.app.AppOpsManager;
 import android.app.usage.UsageEvents;
 import android.app.usage.UsageStats;
@@ -129,6 +130,52 @@ public class DeviceInsightsPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void checkExactAlarmPermission(PluginCall call) {
+        JSObject ret = new JSObject();
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            ret.put("granted", true);
+            ret.put("required", false);
+            call.resolve(ret);
+            return;
+        }
+        AlarmManager am = (AlarmManager) getContext().getSystemService(Context.ALARM_SERVICE);
+        boolean canSchedule = am != null && am.canScheduleExactAlarms();
+        ret.put("granted", canSchedule);
+        ret.put("required", true);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void openExactAlarmSettings(PluginCall call) {
+        Context ctx = getContext();
+        try {
+            Intent intent;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                intent = new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM);
+                intent.setData(Uri.parse("package:" + ctx.getPackageName()));
+            } else {
+                intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                intent.setData(Uri.parse("package:" + ctx.getPackageName()));
+            }
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(intent);
+        } catch (Exception e) {
+            try {
+                Intent fallback = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                fallback.setData(Uri.parse("package:" + ctx.getPackageName()));
+                fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(fallback);
+            } catch (Exception ignored) {
+                call.reject("无法打开精确闹钟权限设置页");
+                return;
+            }
+        }
+        JSObject ret = new JSObject();
+        ret.put("opened", true);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
     public void openMediaSettings(PluginCall call) {
         Context ctx = getContext();
         try {
@@ -241,6 +288,9 @@ public class DeviceInsightsPlugin extends Plugin {
         nightCal.set(Calendar.SECOND, 0);
         nightCal.set(Calendar.MILLISECOND, 0);
         long nightStart = nightCal.getTimeInMillis();
+        // 跨午夜熬夜时段：今日 00:00–02:00 与 22:00–24:00 均计入夜间用屏负荷
+        long earlyMorningEnd = startOfDay + 2L * 60L * 60L * 1000L;
+        long endOfDay = startOfDay + 24L * 60L * 60L * 1000L;
 
         Set<String> ignored = getIgnoredPackages(ctx);
         PackageManager pm = ctx.getPackageManager();
@@ -271,15 +321,14 @@ public class DeviceInsightsPlugin extends Plugin {
                         && (type == UsageEvents.Event.SCREEN_NON_INTERACTIVE
                         || type == UsageEvents.Event.KEYGUARD_SHOWN)) {
                     for (Map.Entry<String, Long> active : activeStartMap.entrySet()) {
-                        long startTs = active.getValue();
+                        long startTs = Math.max(startOfDay, active.getValue());
                         if (ts > startTs) {
                             long dur = ts - startTs;
                             if (dur <= 6 * 60 * 60 * 1000L) {
                                 durationMap.put(active.getKey(), durationMap.getOrDefault(active.getKey(), 0L) + dur);
                                 totalMs += dur;
-                                if (now >= nightStart) {
-                                    nightMs += overlapMs(startTs, ts, nightStart, now);
-                                }
+                                nightMs += overlapMs(startTs, ts, startOfDay, earlyMorningEnd)
+                                        + overlapMs(startTs, ts, nightStart, endOfDay);
                             }
                         }
                     }
@@ -296,15 +345,17 @@ public class DeviceInsightsPlugin extends Plugin {
                         || type == UsageEvents.Event.MOVE_TO_BACKGROUND
                         || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
                         && type == UsageEvents.Event.ACTIVITY_STOPPED)) {
-                    Long startTs = activeStartMap.remove(pkg);
-                    if (startTs != null && ts > startTs) {
-                        long dur = ts - startTs;
-                        // Ignore improbable stuck sessions (> 6 hours single segment)
-                        if (dur <= 6 * 60 * 60 * 1000L) {
-                            durationMap.put(pkg, durationMap.getOrDefault(pkg, 0L) + dur);
-                            totalMs += dur;
-                            if (now >= nightStart) {
-                                nightMs += overlapMs(startTs, ts, nightStart, now);
+                    Long rawStartTs = activeStartMap.remove(pkg);
+                    if (rawStartTs != null) {
+                        long startTs = Math.max(startOfDay, rawStartTs);
+                        if (ts > startTs) {
+                            long dur = ts - startTs;
+                            // Ignore improbable stuck sessions (> 6 hours single segment)
+                            if (dur <= 6 * 60 * 60 * 1000L) {
+                                durationMap.put(pkg, durationMap.getOrDefault(pkg, 0L) + dur);
+                                totalMs += dur;
+                                nightMs += overlapMs(startTs, ts, startOfDay, earlyMorningEnd)
+                                        + overlapMs(startTs, ts, nightStart, endOfDay);
                             }
                         }
                     }
@@ -313,14 +364,13 @@ public class DeviceInsightsPlugin extends Plugin {
 
             // Close any app currently open in foreground
             for (Map.Entry<String, Long> entry : activeStartMap.entrySet()) {
-                long startTs = entry.getValue();
+                long startTs = Math.max(startOfDay, entry.getValue());
                 long dur = now - startTs;
                 if (dur > 0 && dur <= 3 * 60 * 60 * 1000L) {
                     durationMap.put(entry.getKey(), durationMap.getOrDefault(entry.getKey(), 0L) + dur);
                     totalMs += dur;
-                    if (now >= nightStart) {
-                        nightMs += overlapMs(startTs, now, nightStart, now);
-                    }
+                    nightMs += overlapMs(startTs, now, startOfDay, earlyMorningEnd)
+                            + overlapMs(startTs, now, nightStart, endOfDay);
                 }
             }
         } catch (Exception ignoredEx) {
@@ -418,8 +468,95 @@ public class DeviceInsightsPlugin extends Plugin {
 
     private String pendingSaveContent;
     private String pendingSaveFilename;
+    private NativeTtsHelper nativeTts;
 
     private static volatile String sPendingWidgetAction = null;
+
+    private synchronized NativeTtsHelper getNativeTts() {
+        if (nativeTts == null) {
+            nativeTts = new NativeTtsHelper(getContext(), new NativeTtsHelper.EventListener() {
+                @Override
+                public void onStart(String utteranceId) {
+                    JSObject ev = new JSObject();
+                    ev.put("type", "start");
+                    ev.put("utteranceId", utteranceId);
+                    notifyListeners("nativeTtsEvent", ev, false);
+                }
+
+                @Override
+                public void onDone(String utteranceId) {
+                    JSObject ev = new JSObject();
+                    ev.put("type", "done");
+                    ev.put("utteranceId", utteranceId);
+                    notifyListeners("nativeTtsEvent", ev, false);
+                }
+
+                @Override
+                public void onError(String utteranceId, String message) {
+                    JSObject ev = new JSObject();
+                    ev.put("type", "error");
+                    ev.put("utteranceId", utteranceId);
+                    ev.put("message", message);
+                    notifyListeners("nativeTtsEvent", ev, false);
+                }
+            });
+        }
+        return nativeTts;
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        if (nativeTts != null) {
+            nativeTts.shutdown();
+            nativeTts = null;
+        }
+        super.handleOnDestroy();
+    }
+
+    @PluginMethod
+    public void checkNativeTtsStatus(PluginCall call) {
+        getNativeTts().checkStatus(status -> {
+            JSObject ret = new JSObject();
+            ret.put("available", status.available);
+            ret.put("zhSupported", status.zhSupported);
+            ret.put("voiceCount", status.voiceCount);
+            ret.put("engine", status.engine);
+            ret.put("reason", status.reason);
+            call.resolve(ret);
+        });
+    }
+
+    @PluginMethod
+    public void speakNativeTts(PluginCall call) {
+        String text = call.getString("text", "");
+        Float rate = call.getFloat("rate", 0.95f);
+        Float pitch = call.getFloat("pitch", 1.0f);
+        String utteranceId = call.getString("utteranceId", "utt_" + System.currentTimeMillis());
+
+        getNativeTts().speak(
+                text,
+                rate == null ? 0.95f : rate,
+                pitch == null ? 1.0f : pitch,
+                utteranceId,
+                status -> {
+                    JSObject ret = new JSObject();
+                    ret.put("started", status.available && status.zhSupported && TextUtils.isEmpty(status.reason));
+                    ret.put("utteranceId", utteranceId);
+                    ret.put("reason", status.reason);
+                    call.resolve(ret);
+                }
+        );
+    }
+
+    @PluginMethod
+    public void stopNativeTts(PluginCall call) {
+        if (nativeTts != null) {
+            nativeTts.stop();
+        }
+        JSObject ret = new JSObject();
+        ret.put("stopped", true);
+        call.resolve(ret);
+    }
 
     public static void setPendingWidgetAction(String action) {
         if (!TextUtils.isEmpty(action)) {

@@ -150,7 +150,7 @@ export async function pickExportLocation() {
       if (err?.name === 'AbortError') {
         return { cancelled: true, configured: false, displayName: '', mode: 'web-fs' };
       }
-      throw new Error(err?.message || '无法访问所选文件夹');
+      throw new Error(err?.message || '无法访问所选文件夹', { cause: err });
     }
   }
 

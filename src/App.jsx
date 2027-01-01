@@ -17,6 +17,7 @@ import {
   cancelMorningNotification,
   onMorningNotificationTriggered,
   scheduleTomorrowMorningNotification,
+  shouldRenewMorningNotification,
 } from './services/morningNotification';
 import { CapsuleDrawer } from '@/components/features/CapsuleDrawer';
 import { DevLabView } from '@/pages/DevLabView';
@@ -49,7 +50,7 @@ import {
   syncChargeInviteConfig,
   updateWidgetData,
 } from './services/deviceInsights';
-import { useAmbientAudio } from './hooks/useAmbientAudio';
+import { AudioProvider } from './contexts/AudioContext';
 import { useBackHandler } from './hooks/useBackHandler';
 import {
   attachWebBackBridge,
@@ -123,6 +124,29 @@ function buildInitialDraft(initialState, today) {
   return { entry: createEmptyEntry(today, initialState.theme), restored: false };
 }
 
+function toBroadcastSnapshot(record) {
+  if (!record || !record.text?.trim()) return null;
+  return {
+    id: record.id || '',
+    text: record.text,
+    personaId: record.personaId || '',
+    personaName: record.personaName || '',
+    model: record.model || '',
+    source: record.source || 'api',
+    createdAt: record.createdAt || '',
+    weatherSummary: record.weatherSummary || '',
+  };
+}
+
+function attachBroadcastForDate(entry, broadcasts, dateKey) {
+  const latest = (broadcasts || []).find((b) => b && b.date === dateKey && b.text?.trim());
+  const snapshot = toBroadcastSnapshot(latest);
+  if (snapshot) {
+    return { ...entry, savedBroadcast: snapshot };
+  }
+  return entry;
+}
+
 export default function App() {
   const [initialBoot] = useState(() => {
     const boot = loadInitialState();
@@ -141,6 +165,7 @@ export default function App() {
   const [tabStack, setTabStack] = useState(['record']);
   const activeTab = tabStack[tabStack.length - 1];
   const [cameFromHistory, setCameFromHistory] = useState(false);
+  const [medalDevOpen, setMedalDevOpen] = useState(false);
   const lastBackAtRef = useRef(0);
   const lastSidebarMainIndexRef = useRef(0);
   const exitToastTimerRef = useRef(null);
@@ -171,13 +196,11 @@ export default function App() {
   const draftDirtyRef = useRef(false);
   const [savedFlash, setSavedFlash] = useState(false);
   const [openAnniversaryFlag, setOpenAnniversaryFlag] = useState(false);
-  const [isVoiceActive, setIsVoiceActive] = useState(false);
   const [storageWarning, setStorageWarning] = useState(false);
   const [zeroInputLoading, setZeroInputLoading] = useState(false);
   const [autoBroadcastSignal, setAutoBroadcastSignal] = useState(0);
   const [stopAudioSignal, setStopAudioSignal] = useState(0);
   const [capsuleDrawerOpen, setCapsuleDrawerOpen] = useState(false);
-  const [medalDevOpen, setMedalDevOpen] = useState(false);
   const [devInspectTarget, setDevInspectTarget] = useState(null);
   const [toastQueue, setToastQueue] = useState([]);
   const [quickNoteFocusSignal, setQuickNoteFocusSignal] = useState(0);
@@ -218,22 +241,13 @@ export default function App() {
     });
   }, [corruptedState.active]);
 
-  // Lift ambient audio to App so it keeps playing smoothly across tab switches
+  // Callback passed to AudioProvider when sleep timer finishes or another channel pauses ambient
   const handleAmbientTimerEnd = useCallback(() => {
     setState((prev) => ({
       ...prev,
       ambientConfig: { ...prev.ambientConfig, enabled: false },
     }));
   }, []);
-
-  const ambient = useAmbientAudio({
-    enabled: Boolean(state.ambientConfig?.enabled),
-    type: state.ambientConfig?.type || 'rain',
-    volume: state.ambientConfig?.volume ?? 0.2,
-    timerMinutes: state.ambientConfig?.timerMinutes ?? 0,
-    isVoiceActive,
-    onTimerEnd: handleAmbientTimerEnd,
-  });
 
   // Automatically detect midnight / next-day resume so draft & daily broadcast always roll over
   useEffect(() => {
@@ -244,7 +258,7 @@ export default function App() {
         setTodayKey(current);
         if (wasOnPreviousToday) {
           draftDirtyRef.current = false;
-          const draftInit = buildInitialDraft(state, current);
+          const draftInit = buildInitialDraft(stateRef.current, current);
           setEditingDate(current);
           setDraftEntry((prev) => (prev.date === current ? prev : draftInit.entry));
           setDraftRestored(draftInit.restored);
@@ -260,7 +274,7 @@ export default function App() {
       window.removeEventListener('focus', checkDateRollover);
       document.removeEventListener('visibilitychange', checkDateRollover);
     };
-  }, [todayKey, editingDate, state.entries, state.theme]);
+  }, [todayKey, editingDate]);
 
   // Sync theme attribute and browser theme-color meta tag
   useEffect(() => {
@@ -895,6 +909,54 @@ export default function App() {
     ]
   );
 
+  // 早安推送持续续约：应用启动及回到前台时，若上次预约时刻已过，自动静默重排次日早安提醒（不再因未重新生成播报而断推）
+  const morningRenewingRef = useRef(false);
+  useEffect(() => {
+    if (corruptedState.active || !state.morningPushConfig?.enabled) return undefined;
+
+    const tryRenew = async () => {
+      if (morningRenewingRef.current) return;
+      if (!shouldRenewMorningNotification(state.morningPushConfig?.lastScheduledAt)) return;
+      morningRenewingRef.current = true;
+      try {
+        let latestWeather = state.weatherConfig?.cached || null;
+        const wc = state.weatherConfig;
+        if (wc?.city?.trim() && !isWeatherCacheFresh(wc.cached, wc.city, wc.provider)) {
+          try {
+            latestWeather = await fetchWeather(wc, { timeoutMs: 4000 });
+            const fresh = latestWeather;
+            setState((prev) => ({
+              ...prev,
+              weatherConfig: { ...prev.weatherConfig, cached: fresh },
+            }));
+          } catch {
+            // 离线或天气超时时沿用旧缓存续约
+          }
+        }
+        await handleScheduleMorningPush({ enabled: true, weather: latestWeather });
+      } finally {
+        morningRenewingRef.current = false;
+      }
+    };
+
+    tryRenew();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') tryRenew();
+    };
+    window.addEventListener('focus', tryRenew);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.removeEventListener('focus', tryRenew);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [
+    corruptedState.active,
+    state.morningPushConfig?.enabled,
+    state.morningPushConfig?.lastScheduledAt,
+    state.weatherConfig,
+    handleScheduleMorningPush,
+  ]);
+
   const handleSetTheme = (nextTheme) => {
     setState((prev) => ({ ...prev, theme: nextTheme }));
     setDraftEntry((prev) => {
@@ -937,29 +999,6 @@ export default function App() {
         : createEmptyEntry(editingDate, state.theme)
     );
   };
-
-function toBroadcastSnapshot(record) {
-  if (!record || !record.text?.trim()) return null;
-  return {
-    id: record.id || '',
-    text: record.text,
-    personaId: record.personaId || '',
-    personaName: record.personaName || '',
-    model: record.model || '',
-    source: record.source || 'api',
-    createdAt: record.createdAt || '',
-    weatherSummary: record.weatherSummary || '',
-  };
-}
-
-function attachBroadcastForDate(entry, broadcasts, dateKey) {
-  const latest = (broadcasts || []).find((b) => b && b.date === dateKey && b.text?.trim());
-  const snapshot = toBroadcastSnapshot(latest);
-  if (snapshot) {
-    return { ...entry, savedBroadcast: snapshot };
-  }
-  return entry;
-}
 
   const handleSaveEntry = () => {
     const max = state.theme === 'prts' ? 135 : 100;
@@ -1484,7 +1523,18 @@ function attachBroadcastForDate(entry, broadcasts, dateKey) {
   const trackedSidebarIndex =
     sidebarMainIndex >= 0 ? sidebarMainIndex : lastSidebarMainIndexRef.current;
 
+  const cloudTtsReady =
+    state.ttsConfig?.engine === 'cloud' && Boolean(state.ttsConfig?.apiKey?.trim());
+
   return (
+    <AudioProvider
+      ttsRate={state.ttsRate}
+      ttsVoiceURI={state.ttsVoiceURI}
+      cloudTtsReady={cloudTtsReady}
+      ambientConfig={state.ambientConfig}
+      onDisableAmbient={handleAmbientTimerEnd}
+      onBroadcastListened={handleBroadcastListened}
+    >
     <div className="app-shell flex flex-col md:flex-row">
       <AchievementToast toast={toastQueue[0] || null} theme={state.theme} />
       {/* Landscape / Tablet / Desktop Left Sidebar (>=768px) */}
@@ -1773,7 +1823,6 @@ function attachBroadcastForDate(entry, broadcasts, dateKey) {
             weatherConfig={state.weatherConfig}
             ttsConfig={state.ttsConfig}
             ambientConfig={state.ambientConfig}
-            ambient={ambient}
             dueCapsules={dueCapsules}
             autoGenerateSignal={autoBroadcastSignal}
             stopAudioSignal={stopAudioSignal}
@@ -1784,8 +1833,6 @@ function attachBroadcastForDate(entry, broadcasts, dateKey) {
             broadcasts={state.broadcasts}
             ttsRate={state.ttsRate}
             ttsVoiceURI={state.ttsVoiceURI}
-            onVoiceActiveChange={setIsVoiceActive}
-            onBroadcastListened={handleBroadcastListened}
             onChangeTtsRate={(ttsRate) => setState((prev) => ({ ...prev, ttsRate }))}
             onChangeTtsVoiceURI={(ttsVoiceURI) => setState((prev) => ({ ...prev, ttsVoiceURI }))}
             onChangeWeatherCache={(cached) =>
@@ -1985,5 +2032,6 @@ function attachBroadcastForDate(entry, broadcasts, dateKey) {
       </nav>
       {exitToastNode}
     </div>
+    </AudioProvider>
   );
 }

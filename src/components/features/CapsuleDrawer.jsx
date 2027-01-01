@@ -12,6 +12,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { SideDrawer } from '@/components/ui/SideDrawer';
+import { useAudioSession } from '@/contexts/AudioContext';
 import { isRecordingSupported, useVoiceRecorder } from '@/hooks/useVoiceRecorder';
 import {
   addMonthsToKey,
@@ -43,6 +44,7 @@ export function CapsuleDrawer({
   onDeleteCapsule,
   onPauseAmbient,
 }) {
+  const { beginSession, registerExternalStopper } = useAudioSession();
   const isPrts = theme === 'prts';
   const todayKey = propTodayKey || getTodayKey();
   const [ty, tm, td] = todayKey.split('-').map(Number);
@@ -59,6 +61,7 @@ export function CapsuleDrawer({
   const audioRef = useRef(null);
   const previewAudioRef = useRef(null);
   const playUrlRef = useRef('');
+  const playGenRef = useRef(0);
 
   // 跨午夜时如果默认解封日已不再晚于今天，自动顺延
   useEffect(() => {
@@ -90,9 +93,10 @@ export function CapsuleDrawer({
   }, [recorded]);
 
   const stopPlayback = useCallback(() => {
+    playGenRef.current += 1;
     if (audioRef.current) {
       audioRef.current.pause();
-      audioRef.current.src = '';
+      audioRef.current.removeAttribute('src');
       audioRef.current = null;
     }
     if (previewAudioRef.current) {
@@ -104,6 +108,9 @@ export function CapsuleDrawer({
     }
     setPlayingId(null);
   }, []);
+
+  // 向统一音频会话注册停止回调，使播报/试听/彩蛋起播时自动停止胶囊播放
+  useEffect(() => registerExternalStopper('capsule', stopPlayback), [registerExternalStopper, stopPlayback]);
 
   // 关闭抽屉时停止播放、取消正在进行的录音、重置删除二次确认
   useEffect(() => {
@@ -123,6 +130,7 @@ export function CapsuleDrawer({
       // ignore
     }
     stopPlayback();
+    beginSession('capsule', { pauseAmbient: true, stopSpeech: true });
     onPauseAmbient?.();
     setMessage(null);
     recorder.start().then((ok) => {
@@ -183,26 +191,41 @@ export function CapsuleDrawer({
     // 严格校验：未到解封日期绝不读取音频
     if (daysUntilUnlock(capsule, getTodayKey()) > 0) return;
 
+    beginSession('capsule', { pauseAmbient: true, stopSpeech: true });
     onPauseAmbient?.();
+    const myGen = playGenRef.current;
     const rec = await getCapsuleAudio(capsule.id);
+    if (myGen !== playGenRef.current) return;
     if (!rec?.blob) {
       setMessage({ type: 'err', text: '这段录音不在本机（可能来自备份恢复），无法播放。' });
       return;
     }
     const url = URL.createObjectURL(rec.blob);
     playUrlRef.current = url;
-    const audio = new Audio(url);
+    const audio = new Audio();
+    audio.playsInline = true;
+    audio.setAttribute('playsinline', '');
+    audio.setAttribute('webkit-playsinline', '');
+    audio.src = url;
     audioRef.current = audio;
-    audio.onended = () => stopPlayback();
+    audio.onended = () => {
+      if (myGen === playGenRef.current) stopPlayback();
+    };
     audio.onerror = () => {
+      if (myGen !== playGenRef.current) return;
       setMessage({ type: 'err', text: '音频播放失败。' });
       stopPlayback();
     };
     try {
       await audio.play();
+      if (myGen !== playGenRef.current) {
+        audio.pause();
+        return;
+      }
       setPlayingId(capsule.id);
       if (!capsule.openedAt) onMarkOpened(capsule.id);
     } catch {
+      if (myGen !== playGenRef.current) return;
       stopPlayback();
       setMessage({ type: 'err', text: '无法开始播放，请再点一次。' });
     }

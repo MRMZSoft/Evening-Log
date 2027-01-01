@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 // 按住录音 Hook（MediaRecorder）：松手即结束，最长 maxSeconds 自动停止，< minSeconds 视为误触丢弃。
 // 兼容 Android WebView（webm/opus）与 iOS Safari（mp4/aac）。
+// 引入递增 generationRef 防止授权弹窗期间关闭抽屉再重开导致旧麦克风流泄漏或错触发回调。
 
 function pickMimeType() {
   if (typeof MediaRecorder === 'undefined' || !MediaRecorder.isTypeSupported) return '';
@@ -35,20 +36,30 @@ export function useVoiceRecorder({ maxSeconds = 120, minSeconds = 1, onFinish } 
   const busyRef = useRef(false);
   const wantStopRef = useRef(false);
   const discardRef = useRef(false);
+  const generationRef = useRef(0);
   const onFinishRef = useRef(onFinish);
 
   useEffect(() => {
     onFinishRef.current = onFinish;
   }, [onFinish]);
 
-  const releaseStream = useCallback(() => {
+  const releaseStream = useCallback((targetStream = null) => {
     if (timerRef.current) {
       clearInterval(timerRef.current);
       timerRef.current = null;
     }
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((t) => t.stop());
-      streamRef.current = null;
+    const s = targetStream || streamRef.current;
+    if (s) {
+      s.getTracks().forEach((t) => {
+        try {
+          t.stop();
+        } catch {
+          // ignore
+        }
+      });
+      if (!targetStream || targetStream === streamRef.current) {
+        streamRef.current = null;
+      }
     }
   }, []);
 
@@ -58,6 +69,8 @@ export function useVoiceRecorder({ maxSeconds = 120, minSeconds = 1, onFinish } 
       setError('当前环境不支持录音。');
       return false;
     }
+    const gen = generationRef.current + 1;
+    generationRef.current = gen;
     busyRef.current = true;
     wantStopRef.current = false;
     discardRef.current = false;
@@ -70,20 +83,29 @@ export function useVoiceRecorder({ maxSeconds = 120, minSeconds = 1, onFinish } 
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true },
       });
+
+      // 授权中途已被 cancel / unmount / 新一轮 start 覆盖：立刻释放刚拿到的流，绝不残留麦克风占用
+      if (gen !== generationRef.current || discardRef.current) {
+        releaseStream(stream);
+        if (gen === generationRef.current) {
+          busyRef.current = false;
+          setStatus('idle');
+        }
+        return false;
+      }
+
       streamRef.current = stream;
 
       // 授权弹窗期间或极短误触导致在启动前已松手：直接释放，不开始录音
-      if (wantStopRef.current || discardRef.current) {
+      if (wantStopRef.current) {
         releaseStream();
         busyRef.current = false;
         setStatus('idle');
-        if (!discardRef.current) {
-          setError(
-            Date.now() - requestedAt > 600
-              ? '已获得麦克风权限，请再次按住按钮开始录音。'
-              : '请按住按钮说话，不要松手太快。'
-          );
-        }
+        setError(
+          Date.now() - requestedAt > 600
+            ? '已获得麦克风权限，请再次按住按钮开始录音。'
+            : '请按住按钮说话，不要松手太快。'
+        );
         return false;
       }
 
@@ -93,12 +115,14 @@ export function useVoiceRecorder({ maxSeconds = 120, minSeconds = 1, onFinish } 
       chunksRef.current = [];
 
       rec.ondataavailable = (e) => {
+        if (gen !== generationRef.current) return;
         if (e.data && e.data.size > 0) chunksRef.current.push(e.data);
       };
       rec.onerror = () => {
+        releaseStream(stream);
+        if (gen !== generationRef.current) return;
         chunksRef.current = [];
         recorderRef.current = null;
-        releaseStream();
         busyRef.current = false;
         setStatus('idle');
         if (!discardRef.current) {
@@ -109,9 +133,10 @@ export function useVoiceRecorder({ maxSeconds = 120, minSeconds = 1, onFinish } 
         const durationSec = (Date.now() - startAtRef.current) / 1000;
         const type = rec.mimeType || mime || 'audio/webm';
         const blob = new Blob(chunksRef.current, { type });
+        releaseStream(stream);
+        if (gen !== generationRef.current) return;
         chunksRef.current = [];
         recorderRef.current = null;
-        releaseStream();
         busyRef.current = false;
         setStatus('idle');
         if (discardRef.current) return;
@@ -128,6 +153,7 @@ export function useVoiceRecorder({ maxSeconds = 120, minSeconds = 1, onFinish } 
       rec.start();
       setStatus('recording');
       timerRef.current = setInterval(() => {
+        if (gen !== generationRef.current) return;
         const sec = (Date.now() - startAtRef.current) / 1000;
         setElapsed(sec);
         if (sec >= maxSeconds && recorderRef.current?.state === 'recording') {
@@ -137,6 +163,7 @@ export function useVoiceRecorder({ maxSeconds = 120, minSeconds = 1, onFinish } 
       return true;
     } catch (err) {
       releaseStream();
+      if (gen !== generationRef.current) return false;
       busyRef.current = false;
       setStatus('idle');
       if (!discardRef.current) {
@@ -161,30 +188,34 @@ export function useVoiceRecorder({ maxSeconds = 120, minSeconds = 1, onFinish } 
   }, []);
 
   const cancel = useCallback(() => {
+    generationRef.current += 1;
     wantStopRef.current = true;
     discardRef.current = true;
     const rec = recorderRef.current;
+    recorderRef.current = null;
+    chunksRef.current = [];
     if (rec && rec.state === 'recording') {
       try {
         rec.stop();
       } catch {
         // ignore
       }
-    } else {
-      releaseStream();
-      busyRef.current = false;
-      setStatus('idle');
     }
+    releaseStream();
+    busyRef.current = false;
+    setStatus('idle');
     setElapsed(0);
   }, [releaseStream]);
 
   // 卸载时彻底释放麦克风
   useEffect(
     () => () => {
+      generationRef.current += 1;
       wantStopRef.current = true;
       discardRef.current = true;
       onFinishRef.current = null;
       const rec = recorderRef.current;
+      recorderRef.current = null;
       if (rec && rec.state === 'recording') {
         try {
           rec.stop();

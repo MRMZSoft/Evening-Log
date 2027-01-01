@@ -51,7 +51,7 @@ export function extractLocalKeywords(entry, limit = 3) {
     });
 
     const segments = combined
-      .split(/[\s，。！？；：、,.!?;:“”"'‘’（）()\[\]【】\n\r]+/)
+      .split(/[\s，。！？；：、,.!?;:“”"'‘’（）()[\]【】\n\r]+/)
       .map((s) => s.trim())
       .filter((s) => /^[\u4e00-\u9fa5]{2,}$/.test(s));
 

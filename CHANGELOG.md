@@ -36,6 +36,19 @@ All notable changes to **Evening Log (晚间简报)** will be documented in this
 - 修复统一返回栈缺失 `BACK_PRIORITY.MODAL` 优先级定义，导致蚀刻章 3D 检视弹窗在抽屉上层弹出时返回优先级未高于抽屉的问题。
 - 修复设置页「早安天气推送」文案预览与测试通知未传入自定义纪念日列表，导致预览与实际预约通知不一致的问题。
 - 修复冷启动点击晚间充电提醒通知时无法直达播报页与漏计触发次数的问题，并补充 Release 混淆（R8/ProGuard）对桌面小组件类的保留规则。
+- **阶段 1 质量与边界加固**：
+  - 引入 `ESLint`、`Vitest` 单元测试（覆盖日期/农历、Local RAG 记忆、JSON 备份解析、TTS 切句与缓存元数据校验）与 GitHub Actions `CI Check` 工作流（`.github/workflows/ci.yml`）；
+  - 云端 TTS 超时覆盖完整响应体读取并校验 `Content-Type` 与错误页正文，音频缓存命中前校验 `provider / voiceId / text` 一致性；
+  - `useVoiceRecorder` 与 `CapsuleDrawer` 接入递增 generation token 消除授权/关抽屉异步竞态；
+  - Android `AndroidManifest.xml` 将 `allowBackup` 收紧为 `false`，修正 `ChargeInviteHelper` 窗口前已播报仍触发充电提醒的边界，扩展 `DeviceInsightsPlugin` 夜间用屏统计覆盖 `22:00–02:00` 跨午夜时段，并在界面与说明书注明听歌启发式估算与胶囊客户端锁约束。
+- **阶段 2 核心语音与统一音频链路（P0）**：
+  - 新增 Android 原生 `TextToSpeech` 桥接（`NativeTtsHelper.java` + `DeviceInsightsPlugin` + `TTS_SERVICE` 查询声明），解决 Android WebView 中 `window.speechSynthesis` 缺失或音色为空导致“有稿无声”的问题，并支持引擎可用性探测与「云端 TTS → 原生系统 TTS → 浏览器语音 → 缺失引导」优先级；
+  - 新增全局统一音频会话控制器（`AudioProvider` + `audioSessionMachine`），合并播报、设置试听、时光胶囊、关于彩蛋与环境音通道，消除进入设置页打断主播报与多入口竞态；
+  - 为播报与云端 TTS 合成引入递增 `sessionToken` 与 `AbortController` 取消机制，并将 `playAudioBlob` 升级为真实异步结果返回（明确提示 iOS Safari 自动播放拦截，并在缓存损坏时自动清理回退），同步补齐音频会话状态机单元测试。
+- **阶段 3 提醒续约与 PWA 真离线（P1）**：
+  - 早安本地推送补齐应用启动与回到前台自动续约重排（`shouldRenewMorningNotification`），解决首日触发后未重新生成播报即断推的问题；
+  - 新增 Android 12+ 精确闹钟权限（`SCHEDULE_EXACT_ALARM`）探测与设置页一键引导（`checkExactAlarmPermission` / `openExactAlarmSettings`），清晰提示休眠延迟状态；
+  - 引入 `vite-plugin-pwa` / Workbox 取代手写 `public/sw.js`，首次安装即预缓存所有 Vite 哈希 JS/CSS、本地字体与图标并自动淘汰旧版缓存（仅 Web/PWA 注册，跳过 Capacitor 原生 APK）。
 
 ## [1.0.1] - 2026-12-30
 

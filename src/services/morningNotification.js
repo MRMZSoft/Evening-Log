@@ -10,6 +10,19 @@ export function isNativeNotificationSupported() {
   return Capacitor.isNativePlatform();
 }
 
+/**
+ * 判断早安本地推送是否需要自动续约重排：
+ * - 从未预约过，或上次预约的目标触发时刻已过（如今日早安已弹出），或目标时间异常超前 (>26h) 时返回 true
+ */
+export function shouldRenewMorningNotification(lastScheduledAt, nowMs = Date.now()) {
+  if (!lastScheduledAt) return true;
+  const scheduledMs = Date.parse(lastScheduledAt);
+  if (Number.isNaN(scheduledMs)) return true;
+  if (scheduledMs <= nowMs + 30_000) return true;
+  if (scheduledMs - nowMs > 26 * 60 * 60 * 1000) return true;
+  return false;
+}
+
 async function ensureAndroidChannel() {
   if (!Capacitor.isNativePlatform()) return;
   try {

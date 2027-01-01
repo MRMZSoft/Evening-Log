@@ -96,7 +96,9 @@ public final class ChargeInviteHelper {
             if (!inWindow(now, startMin, durationMin)) return;
 
             long sessionStart = sessionStartMillis(now, startMin);
-            if (prefs.getLong("lastBroadcastAt", 0L) >= sessionStart) return; // 今晚已生成播报
+            // 兼容用户在晚间提醒窗口前（如 20:00–21:30）已提前生成今晚播报：窗口前 4 小时起算为“今晚”
+            long eveningBroadcastCutoff = sessionStart - 4L * 60L * 60L * 1000L;
+            if (prefs.getLong("lastBroadcastAt", 0L) >= eveningBroadcastCutoff) return; // 今晚已生成播报
             if (prefs.getLong("lastInviteAt", 0L) >= sessionStart) return; // 今晚已邀请过
 
             if (!NotificationManagerCompat.from(ctx).areNotificationsEnabled()) return;

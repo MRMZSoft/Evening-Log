@@ -1,10 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  checkNativeTtsStatus,
+  isDeviceInsightsAvailable,
+  onNativeTtsEvent,
+  speakNativeTts,
+  stopNativeTts,
+} from '@/services/deviceInsights';
+import { resolveVoiceEngineChain } from '@/utils/audioSessionMachine';
 
 // 统一语音播放 Hook：
-// 1) 云端 / IndexedDB 缓存音频 (Blob) -> Web Audio GainNode 实现真正 0.5 秒平滑淡入
-// 2) 浏览器原生 Web Speech API (TTS) -> 按句拆分顺序播报（规避 Chrome 长文本 ~15s 静默卡断问题），启动前 0.5 秒缓冲让环境音先压低
+// 1) 云端 / IndexedDB 缓存音频 (Blob) -> 原生 HTML5 Audio + 平滑音量淡入，返回真实异步 Promise 结果
+// 2) Android 原生系统 TextToSpeech 桥接 -> 彻底解决 Android WebView speechSynthesis 无声问题
+// 3) 浏览器原生 Web Speech API (TTS) -> 按句拆分顺序播报（规避 Chrome 长文本 ~15s 静默卡断）
 
-function splitSentencesForTts(text, maxLen = 75) {
+export function splitSentencesForTts(text, maxLen = 75) {
   const clean = String(text || '').replace(/\s+/g, ' ').trim();
   if (!clean) return [];
   const rawParts = clean.match(/[^。！？；\n]+[。！？；\n]?/g) || [clean];
@@ -21,7 +30,6 @@ function splitSentencesForTts(text, maxLen = 75) {
       if (p.length <= maxLen) {
         buf = p;
       } else {
-        // Fallback split on commas if a single sentence is unusually long
         const subParts = p.match(/[^，、,]+[，、,]?/g) || [p];
         let sub = '';
         for (const sp of subParts) {
@@ -40,27 +48,37 @@ function splitSentencesForTts(text, maxLen = 75) {
   return chunks;
 }
 
-export function useSpeech({ rate = 0.95, voiceURI = '', onComplete } = {}) {
-  const supported =
+export function useSpeech({ rate = 0.95, voiceURI = '', cloudTtsReady = false, onComplete } = {}) {
+  const isAndroidNative = isDeviceInsightsAvailable();
+  const browserSupported =
     typeof window !== 'undefined' &&
     'speechSynthesis' in window &&
     'SpeechSynthesisUtterance' in window;
 
   const [voices, setVoices] = useState([]);
+  const [nativeTtsStatus, setNativeTtsStatus] = useState({
+    available: false,
+    zhSupported: false,
+    voiceCount: 0,
+    engine: '',
+    reason: '',
+    checked: !isAndroidNative,
+  });
   const [status, setStatus] = useState('idle'); // idle | playing | paused
-  const [playingSource, setPlayingSource] = useState(null); // null | 'browser' | 'cloud'
+  const [playingSource, setPlayingSource] = useState(null); // null | 'cloud' | 'native' | 'browser'
   const [charIndex, setCharIndex] = useState(0);
 
   const utteranceRef = useRef(null);
   const preRollRef = useRef(null);
   const speakSessionRef = useRef(0);
-  const onCompleteRef = useRef(onComplete);
+  const activeNativeUtteranceRef = useRef(null);
+  const activeOnCompleteRef = useRef(null);
+  const defaultOnCompleteRef = useRef(onComplete);
   useEffect(() => {
-    onCompleteRef.current = onComplete;
+    defaultOnCompleteRef.current = onComplete;
   }, [onComplete]);
 
-  // Cloud / cached Blob playback via native HTML5 Audio + smooth JS volume ramp
-  // (bypasses createMediaElementSource so Huawei EMUI / HarmonyOS WebViews never output silence)
+  // Native HTML5 Audio for Cloud / cached Blob (bypasses Huawei createMediaElementSource silence bug)
   const audioElRef = useRef(null);
   const audioUrlRef = useRef(null);
   const fadeTimersRef = useRef([]);
@@ -92,14 +110,54 @@ export function useSpeech({ rate = 0.95, voiceURI = '', onComplete } = {}) {
   }, []);
 
   const loadVoices = useCallback(() => {
-    if (!supported) return;
+    if (!browserSupported) return;
     const all = window.speechSynthesis.getVoices() || [];
     const zh = all.filter((v) => /^zh/i.test(v.lang) || /chinese|mandarin|中文|普通话/i.test(v.name));
     setVoices(zh.length > 0 ? zh : all.slice(0, 12));
-  }, [supported]);
+  }, [browserSupported]);
+
+  // Probe Android native TTS availability on mount & when returning to foreground
+  const probeNativeTts = useCallback(async () => {
+    if (!isAndroidNative) return;
+    const res = await checkNativeTtsStatus();
+    setNativeTtsStatus({ ...res, checked: true });
+  }, [isAndroidNative]);
 
   useEffect(() => {
-    if (!supported) return undefined;
+    if (!isAndroidNative) return undefined;
+    probeNativeTts();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') probeNativeTts();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [isAndroidNative, probeNativeTts]);
+
+  // Subscribe to Android native TTS lifecycle events
+  useEffect(() => {
+    if (!isAndroidNative) return undefined;
+    return onNativeTtsEvent((ev) => {
+      if (!ev?.utteranceId || ev.utteranceId !== activeNativeUtteranceRef.current) return;
+      if (ev.type === 'start') {
+        setStatus('playing');
+      } else if (ev.type === 'done') {
+        activeNativeUtteranceRef.current = null;
+        setPlayingSource(null);
+        setStatus('idle');
+        const cb = activeOnCompleteRef.current ?? defaultOnCompleteRef.current;
+        activeOnCompleteRef.current = null;
+        cb?.();
+      } else if (ev.type === 'error') {
+        activeNativeUtteranceRef.current = null;
+        activeOnCompleteRef.current = null;
+        setPlayingSource(null);
+        setStatus('idle');
+      }
+    });
+  }, [isAndroidNative]);
+
+  useEffect(() => {
+    if (!browserSupported) return undefined;
     loadVoices();
     const handle = () => loadVoices();
     window.speechSynthesis.addEventListener?.('voiceschanged', handle);
@@ -108,28 +166,38 @@ export function useSpeech({ rate = 0.95, voiceURI = '', onComplete } = {}) {
       window.speechSynthesis.removeEventListener?.('voiceschanged', handle);
       clearTimers();
       window.speechSynthesis.cancel();
+      if (isAndroidNative) stopNativeTts();
       cleanupAudioEl();
     };
-  }, [supported, loadVoices, cleanupAudioEl]);
+  }, [browserSupported, isAndroidNative, loadVoices, cleanupAudioEl]);
 
   const stop = useCallback(() => {
     speakSessionRef.current += 1;
     clearTimers();
-    if (supported) {
+    if (browserSupported) {
       window.speechSynthesis.cancel();
     }
+    if (isAndroidNative && activeNativeUtteranceRef.current) {
+      activeNativeUtteranceRef.current = null;
+      stopNativeTts();
+    }
     utteranceRef.current = null;
+    activeOnCompleteRef.current = null;
     cleanupAudioEl();
     setPlayingSource(null);
     setStatus('idle');
     setCharIndex(0);
-  }, [supported, cleanupAudioEl]);
+  }, [browserSupported, isAndroidNative, cleanupAudioEl]);
 
-  // Play cached or freshly synthesized cloud Blob with true 0.5s smooth fade-in
+  // Play cached or freshly synthesized cloud Blob with real async result (handles autoplay block & corrupt audio)
   const playAudioBlob = useCallback(
-    (blob, overrideRate, { fadeInMs = 500 } = {}) => {
-      if (!blob) return false;
+    async (blob, overrideRate, { fadeInMs = 500, onComplete: callOnComplete } = {}) => {
+      if (!blob || blob.size === 0) {
+        return { ok: false, reason: 'corrupted', message: '音频缓存为空或已损坏' };
+      }
       stop();
+      const sessionId = speakSessionRef.current;
+      activeOnCompleteRef.current = callOnComplete !== undefined ? callOnComplete : defaultOnCompleteRef.current;
 
       try {
         const url = URL.createObjectURL(blob);
@@ -144,6 +212,32 @@ export function useSpeech({ rate = 0.95, voiceURI = '', onComplete } = {}) {
         audio.src = url;
         audioElRef.current = audio;
 
+        audio.onended = () => {
+          if (speakSessionRef.current !== sessionId) return;
+          cleanupAudioEl();
+          setPlayingSource(null);
+          setStatus('idle');
+          const cb = activeOnCompleteRef.current;
+          activeOnCompleteRef.current = null;
+          cb?.();
+        };
+        audio.onerror = () => {
+          if (speakSessionRef.current !== sessionId) return;
+          cleanupAudioEl();
+          activeOnCompleteRef.current = null;
+          setPlayingSource(null);
+          setStatus('idle');
+        };
+
+        await audio.play();
+        if (speakSessionRef.current !== sessionId || audioElRef.current !== audio) {
+          audio.pause();
+          return { ok: false, reason: 'cancelled', message: '播放已取消' };
+        }
+
+        setPlayingSource('cloud');
+        setStatus('playing');
+
         const steps = Math.max(1, Math.round(fadeInMs / 35));
         let step = 0;
         const ramp = setInterval(() => {
@@ -157,44 +251,97 @@ export function useSpeech({ rate = 0.95, voiceURI = '', onComplete } = {}) {
         }, 35);
         fadeTimersRef.current.push(ramp);
 
-        audio.onended = () => {
+        return { ok: true };
+      } catch (err) {
+        if (speakSessionRef.current === sessionId) {
           cleanupAudioEl();
+          activeOnCompleteRef.current = null;
           setPlayingSource(null);
           setStatus('idle');
-          onCompleteRef.current?.();
+        }
+        const isAutoplay = err?.name === 'NotAllowedError';
+        const isCorrupt = err?.name === 'NotSupportedError';
+        return {
+          ok: false,
+          reason: isAutoplay ? 'autoplay-blocked' : isCorrupt ? 'corrupted' : 'play-error',
+          message: isAutoplay
+            ? '浏览器拦截了自动播放，请手动点击播放按钮收听'
+            : isCorrupt
+              ? '音频格式不受支持或缓存已损坏'
+              : err?.message || '音频播放失败',
         };
-        audio.onerror = () => {
-          cleanupAudioEl();
-          setPlayingSource(null);
-          setStatus('idle');
-        };
-
-        setPlayingSource('cloud');
-        setStatus('playing');
-        audio.play().catch(() => {
-          cleanupAudioEl();
-          setPlayingSource(null);
-          setStatus('idle');
-        });
-        return true;
-      } catch {
-        stop();
-        return false;
       }
     },
     [rate, stop, cleanupAudioEl]
   );
 
-  // Browser Web Speech API: sentence-chunked queue + 0.5s pre-roll so ambient ducks first
-  const speak = useCallback(
-    (text, overrideRate, overrideVoiceURI, { preRollMs = 500 } = {}) => {
-      if (!supported || !text?.trim()) return;
+  // Android native TextToSpeech playback (with preRoll so ambient audio ducks first)
+  const speakNative = useCallback(
+    async (text, overrideRate, { preRollMs = 420, onComplete: callOnComplete } = {}) => {
+      if (!isAndroidNative || !text?.trim()) {
+        return { ok: false, reason: 'unsupported', message: '非 Android 原生环境' };
+      }
+      stop();
+      const sessionId = speakSessionRef.current;
+      const resolvedRate = Math.min(2.0, Math.max(0.5, Number(overrideRate ?? rate) || 0.95));
+      const uttId = `utt_${sessionId}_${Date.now()}`;
+      activeNativeUtteranceRef.current = uttId;
+      activeOnCompleteRef.current = callOnComplete !== undefined ? callOnComplete : defaultOnCompleteRef.current;
+
+      setPlayingSource('native');
+      setStatus('playing');
+
+      if (preRollMs > 0) {
+        await new Promise((resolve) => {
+          preRollRef.current = setTimeout(resolve, preRollMs);
+        });
+      }
+      if (speakSessionRef.current !== sessionId) {
+        return { ok: false, reason: 'cancelled', message: '已取消' };
+      }
+
+      const res = await speakNativeTts({
+        text,
+        rate: resolvedRate,
+        pitch: 1.0,
+        utteranceId: uttId,
+      });
+
+      if (speakSessionRef.current !== sessionId) {
+        stopNativeTts();
+        return { ok: false, reason: 'cancelled', message: '已取消' };
+      }
+
+      if (!res?.started) {
+        activeNativeUtteranceRef.current = null;
+        activeOnCompleteRef.current = null;
+        setPlayingSource(null);
+        setStatus('idle');
+        return {
+          ok: false,
+          reason: 'native-tts-failed',
+          message: res?.reason || '系统原生语音引擎启动失败',
+        };
+      }
+
+      return { ok: true, engine: 'native' };
+    },
+    [isAndroidNative, rate, stop]
+  );
+
+  // Browser Web Speech API: sentence-chunked queue + pre-roll
+  const speakBrowser = useCallback(
+    (text, overrideRate, overrideVoiceURI, { preRollMs = 500, onComplete: callOnComplete } = {}) => {
+      if (!browserSupported || !text?.trim()) {
+        return { ok: false, reason: 'unsupported', message: '当前浏览器不支持系统朗读' };
+      }
       stop();
 
       const sessionId = speakSessionRef.current;
       const chunks = splitSentencesForTts(text);
-      if (chunks.length === 0) return;
+      if (chunks.length === 0) return { ok: false, reason: 'empty', message: '播报文本为空' };
 
+      activeOnCompleteRef.current = callOnComplete !== undefined ? callOnComplete : defaultOnCompleteRef.current;
       const resolvedRate = Math.min(2, Math.max(0.5, Number(overrideRate ?? rate) || 0.95));
       const allVoices = window.speechSynthesis.getVoices() || [];
       const targetURI = overrideVoiceURI ?? voiceURI;
@@ -213,7 +360,9 @@ export function useSpeech({ rate = 0.95, voiceURI = '', onComplete } = {}) {
           setPlayingSource(null);
           setStatus('idle');
           setCharIndex(0);
-          onCompleteRef.current?.();
+          const cb = activeOnCompleteRef.current;
+          activeOnCompleteRef.current = null;
+          cb?.();
           return;
         }
 
@@ -248,6 +397,7 @@ export function useSpeech({ rate = 0.95, voiceURI = '', onComplete } = {}) {
         utter.onerror = () => {
           if (speakSessionRef.current !== sessionId) return;
           utteranceRef.current = null;
+          activeOnCompleteRef.current = null;
           setPlayingSource(null);
           setStatus('idle');
         };
@@ -259,8 +409,34 @@ export function useSpeech({ rate = 0.95, voiceURI = '', onComplete } = {}) {
       setPlayingSource('browser');
       setStatus('playing');
       preRollRef.current = setTimeout(speakNextChunk, preRollMs);
+      return { ok: true, engine: 'browser' };
     },
-    [supported, rate, voiceURI, stop]
+    [browserSupported, rate, voiceURI, stop]
+  );
+
+  // Unified local speech entry: prefers Android native TTS on Android, else browser Web Speech
+  const speak = useCallback(
+    async (text, overrideRate, overrideVoiceURI, options = {}) => {
+      if (isAndroidNative && nativeTtsStatus.available && nativeTtsStatus.zhSupported) {
+        const res = await speakNative(text, overrideRate, options);
+        if (res.ok || res.reason === 'cancelled') return res;
+      }
+      if (browserSupported && (!isAndroidNative || voices.length > 0)) {
+        return speakBrowser(text, overrideRate, overrideVoiceURI, options);
+      }
+      if (isAndroidNative) {
+        // Attempt native TTS directly once in case status probe had not finished yet
+        const res = await speakNative(text, overrideRate, options);
+        if (res.ok || res.reason === 'cancelled') return res;
+        return res;
+      }
+      return {
+        ok: false,
+        reason: 'no-engine',
+        message: '当前设备暂无可用语音引擎，请在设置中接入云端 TTS。',
+      };
+    },
+    [isAndroidNative, nativeTtsStatus, browserSupported, voices.length, speakNative, speakBrowser]
   );
 
   const setPlaybackRate = useCallback((newRate) => {
@@ -270,7 +446,7 @@ export function useSpeech({ rate = 0.95, voiceURI = '', onComplete } = {}) {
   }, []);
 
   const togglePause = useCallback(
-    (fallbackText, fallbackBlob) => {
+    async (fallbackText, fallbackBlob) => {
       if (playingSource === 'cloud' && audioElRef.current) {
         if (status === 'playing') {
           audioElRef.current.pause();
@@ -289,13 +465,23 @@ export function useSpeech({ rate = 0.95, voiceURI = '', onComplete } = {}) {
             if (step >= 10) clearInterval(ramp);
           }, 35);
           fadeTimersRef.current.push(ramp);
-          audio.play().catch(() => {});
-          setStatus('playing');
+          try {
+            await audio.play();
+            setStatus('playing');
+          } catch {
+            setStatus('paused');
+          }
         }
         return;
       }
 
-      if (supported && playingSource === 'browser') {
+      if (playingSource === 'native') {
+        // Android TextToSpeech does not support native pause/resume -> stop cleanly
+        stop();
+        return;
+      }
+
+      if (browserSupported && playingSource === 'browser') {
         if (status === 'playing') {
           window.speechSynthesis.pause();
           setStatus('paused');
@@ -307,12 +493,12 @@ export function useSpeech({ rate = 0.95, voiceURI = '', onComplete } = {}) {
       }
 
       if (fallbackBlob) {
-        playAudioBlob(fallbackBlob);
-      } else if (fallbackText?.trim() && supported) {
-        speak(fallbackText);
+        await playAudioBlob(fallbackBlob);
+      } else if (fallbackText?.trim()) {
+        await speak(fallbackText);
       }
     },
-    [playingSource, status, supported, playAudioBlob, speak]
+    [playingSource, status, browserSupported, stop, playAudioBlob, speak]
   );
 
   const fadeOutAndPause = useCallback(
@@ -340,27 +526,50 @@ export function useSpeech({ rate = 0.95, voiceURI = '', onComplete } = {}) {
         return;
       }
 
-      if (supported && playingSource === 'browser') {
+      if (playingSource === 'native') {
+        stop();
+        return;
+      }
+
+      if (browserSupported && playingSource === 'browser') {
         if (status === 'playing') {
           window.speechSynthesis.pause();
           setStatus('paused');
         }
       }
     },
-    [playingSource, status, supported]
+    [playingSource, status, browserSupported, stop]
+  );
+
+  const engineInfo = useMemo(
+    () =>
+      resolveVoiceEngineChain({
+        isAndroidNative,
+        nativeTtsStatus,
+        cloudTtsReady,
+        browserSpeechSupported: browserSupported,
+        browserVoiceCount: voices.length,
+      }),
+    [isAndroidNative, nativeTtsStatus, cloudTtsReady, browserSupported, voices.length]
   );
 
   return {
-    supported,
+    supported: engineInfo.available,
+    browserSupported,
+    nativeTtsStatus,
+    engineInfo,
     voices,
     status,
     playingSource,
     charIndex,
     speak,
+    speakNative,
+    speakBrowser,
     playAudioBlob,
     setPlaybackRate,
     fadeOutAndPause,
     stop,
     togglePause,
+    probeNativeTts,
   };
 }

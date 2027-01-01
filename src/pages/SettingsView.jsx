@@ -32,15 +32,17 @@ import { DataManageDrawer } from '@/components/settings/DataManageDrawer';
 import { QuoteSettingsDrawer } from '@/components/settings/QuoteSettingsDrawer';
 import { APP_VERSION } from '@/constants/appInfo';
 import {
+  checkExactAlarmPermission,
   checkMediaPermission,
   isDeviceInsightsAvailable,
+  openExactAlarmSettings,
   openMediaSettings,
 } from '@/services/deviceInsights';
 import { TTS_PROVIDER_PRESETS } from '@/data/presets';
 import { fetchWeather } from '@/services/weatherApi';
 import { synthesizeCloudTts } from '@/services/ttsService';
 import { clearAudioCache, formatBytes, getAudioCacheStats } from '@/utils/audioCache';
-import { useSpeech } from '@/hooks/useSpeech';
+import { useAudioSession } from '@/contexts/AudioContext';
 import {
   isIosOrientationPermissionRequired,
   isOrientationSupported,
@@ -143,7 +145,25 @@ export function SettingsView({
   // Morning weather push notification state
   const [pushFeedback, setPushFeedback] = useState(null);
   const [pushTesting, setPushTesting] = useState(false);
+  const [exactAlarmState, setExactAlarmState] = useState({ granted: true, required: false });
   const isNativeApp = isNativeNotificationSupported();
+
+  useEffect(() => {
+    if (!isDeviceInsightsAvailable()) return undefined;
+    const refreshExact = () => {
+      checkExactAlarmPermission().then(setExactAlarmState).catch(() => {});
+    };
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') refreshExact();
+    };
+    refreshExact();
+    window.addEventListener('focus', refreshExact);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.removeEventListener('focus', refreshExact);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [activePanel, state.morningPushConfig?.enabled]);
 
   const morningPreview = useMemo(
     () =>
@@ -273,10 +293,11 @@ export function SettingsView({
   const [weatherTesting, setWeatherTesting] = useState(false);
   const [weatherResult, setWeatherResult] = useState(null);
 
-  // Cloud TTS test & IndexedDB stats
-  const speechPreview = useSpeech({ rate: state.ttsRate, voiceURI: state.ttsVoiceURI });
+  // Unified audio session (visiting/leaving Settings never interrupts active main broadcast)
+  const { speech, beginSession, isSessionCurrent } = useAudioSession();
   const [ttsTesting, setTtsTesting] = useState(false);
   const [ttsResult, setTtsResult] = useState(null);
+  const [localTtsNotice, setLocalTtsNotice] = useState('');
   const [cacheStats, setCacheStats] = useState({ count: 0, totalBytes: 0 });
 
   useEffect(() => {
@@ -309,22 +330,55 @@ export function SettingsView({
     setTtsResult(null);
   };
 
+  const handleTestLocalTts = async () => {
+    setLocalTtsNotice('');
+    beginSession('preview', { pauseAmbient: true, stopSpeech: true });
+    const res = await speech.speak(
+      isPrts ? '博士，系统本地语音链路测试正常。' : '晚上好，这是本地语音测试。',
+      state.ttsRate,
+      state.ttsVoiceURI,
+      { preRollMs: 120, onComplete: null }
+    );
+    if (!res?.ok && res?.reason !== 'cancelled') {
+      setLocalTtsNotice(res?.message || speech.engineInfo.guidance || '本地语音不可用');
+    } else if (res?.ok) {
+      setLocalTtsNotice(res.engine === 'native' ? '正在通过 Android 原生系统 TTS 试听' : '正在通过浏览器语音试听');
+    }
+  };
+
   const handleTestCloudTts = async () => {
     setTtsTesting(true);
     setTtsResult(null);
-    onPauseAmbientForAbout?.();
+    const { token, signal } = beginSession('preview', {
+      withAbort: true,
+      pauseAmbient: true,
+      stopSpeech: true,
+    });
     try {
       const { blob } = await synthesizeCloudTts({
         text: isPrts ? '博士，晚间语音链路测试正常。' : '晚上好，这是云端语音测试。',
         ttsConfig: state.ttsConfig,
         rate: state.ttsRate,
+        signal,
       });
-      speechPreview.playAudioBlob(blob, state.ttsRate, { fadeInMs: 400 });
-      setTtsResult({ ok: true, msg: '试听播放中，连接正常' });
+      if (!isSessionCurrent(token)) return;
+      const playRes = await speech.playAudioBlob(blob, state.ttsRate, {
+        fadeInMs: 400,
+        onComplete: null,
+      });
+      if (!isSessionCurrent(token)) return;
+      if (playRes.ok) {
+        setTtsResult({ ok: true, msg: '试听播放中，连接正常' });
+      } else {
+        setTtsResult({ ok: false, msg: playRes.message || '音频合成成功但无法播放' });
+      }
     } catch (err) {
+      if (err?.name === 'AbortError' || !isSessionCurrent(token)) return;
       setTtsResult({ ok: false, msg: err?.message || '试听失败，请检查配置' });
     } finally {
-      setTtsTesting(false);
+      if (isSessionCurrent(token)) {
+        setTtsTesting(false);
+      }
     }
   };
 
@@ -342,7 +396,7 @@ export function SettingsView({
   const voiceSummary =
     state.ttsConfig?.engine === 'cloud'
       ? '云端 TTS'
-      : `浏览器 · ${state.ttsRate.toFixed(2)}x`;
+      : `${speech.engineInfo.primaryLabel} · ${state.ttsRate.toFixed(2)}x`;
   const deviceSummary = !nativeAvailable
     ? '仅安卓端'
     : chargeEnabled
@@ -618,6 +672,38 @@ export function SettingsView({
             <span className="metric-num w-10 text-right text-[0.6875rem] text-ink-secondary">
               {state.ttsRate.toFixed(2)}x
             </span>
+          </div>
+
+          {/* Local / Native TTS engine detection & preview */}
+          <div className="space-y-2 rounded-xl bg-bg/50 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-[0.6875rem] font-medium text-ink">
+                  当前可用引擎：{speech.engineInfo.primaryLabel}
+                </div>
+                <div className="mt-0.5 text-[0.625rem] text-ink-muted">
+                  {nativeAvailable
+                    ? speech.nativeTtsStatus.available && speech.nativeTtsStatus.zhSupported
+                      ? `Android 原生 TTS 已就绪${speech.nativeTtsStatus.engine ? `（${speech.nativeTtsStatus.engine.split('.').pop()}）` : ''}`
+                      : speech.nativeTtsStatus.reason || '未检测到中文系统 TTS，建议配置云端 TTS'
+                    : speech.browserSupported
+                      ? `浏览器本地语音已就绪（${speech.voices.length} 个音色）`
+                      : '当前浏览器不支持本地朗读'}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleTestLocalTts}
+                className="theme-btn-ghost shrink-0 px-2.5 py-1.5 text-[0.6875rem]"
+              >
+                试听本地
+              </button>
+            </div>
+            {localTtsNotice && (
+              <div className="rounded-lg bg-card-elevated px-2.5 py-1.5 text-[0.6875rem] text-ink-secondary">
+                {localTtsNotice}
+              </div>
+            )}
           </div>
 
           {state.ttsConfig?.engine === 'cloud' && (
@@ -948,6 +1034,25 @@ export function SettingsView({
               </div>
               <div>{morningPreview.body}</div>
             </div>
+
+            {nativeAvailable && state.morningPushConfig?.enabled && exactAlarmState.required && (
+              exactAlarmState.granted ? (
+                <div className="rounded-lg bg-ok/10 px-2.5 py-1.5 text-[0.6875rem] text-ok">
+                  精确闹钟已授权 · 系统将在设定时间准点提醒，并在回到应用时自动续约次日推送
+                </div>
+              ) : (
+                <div className="flex items-center justify-between gap-2 rounded-xl bg-card-elevated/60 px-3 py-2 text-[0.6875rem] text-ink-secondary">
+                  <span>未授予精确闹钟权限，系统休眠下可能延迟 3–15 分钟</span>
+                  <button
+                    type="button"
+                    onClick={() => openExactAlarmSettings()}
+                    className="theme-btn-primary shrink-0 px-2.5 py-1 text-[0.6875rem]"
+                  >
+                    去开启
+                  </button>
+                </div>
+              )
+            )}
 
             {pushFeedback && (
               <div
