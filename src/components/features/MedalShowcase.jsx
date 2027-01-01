@@ -196,7 +196,7 @@ export function MedalShowcase({ theme, achievements, onManualCheckIn }) {
 
   const checkIns = achievements?.checkIns || { dates: [], totalDays: 0, currentStreak: 0 };
   const stats = achievements?.stats || {};
-  const medals = achievements?.medals || {};
+  const medals = useMemo(() => achievements?.medals || {}, [achievements?.medals]);
   const checkedInToday = checkIns.dates?.includes(todayKey);
 
   const unlockedCount = useMemo(

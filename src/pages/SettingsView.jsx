@@ -281,9 +281,10 @@ export function SettingsView({
       setChargeMediaGranted(Boolean(media?.granted));
       if (!media?.granted) {
         setChargeMsg({
-          type: 'warn',
-          msg: '需同时开启「通知使用权」，否则插电不会触发',
+          type: 'err',
+          msg: '请先开启「通知使用权」再启用充电提醒，否则插电无法触发。',
         });
+        return;
       }
     }
     onChangeChargeInviteConfig?.({ enabled: next });
@@ -1115,9 +1116,9 @@ export function SettingsView({
               </button>
             </div>
 
-            {nativeAvailable && chargeEnabled && chargeMediaGranted === false && (
+            {nativeAvailable && chargeMediaGranted === false && (
               <div className="flex items-center justify-between gap-2 rounded-xl bg-card-elevated/60 px-3 py-2 text-[0.6875rem] text-ink-secondary">
-                <span>需先开启「通知使用权」</span>
+                <span>开启充电提醒前需先授予「通知使用权」</span>
                 <button
                   type="button"
                   onClick={() => openMediaSettings()}

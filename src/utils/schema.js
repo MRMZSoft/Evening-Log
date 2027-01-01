@@ -241,16 +241,55 @@ export function sanitizeSchedule(raw, idx = 0) {
 export function sanitizeAnniversary(raw, idx = 0) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const name = toCleanString(raw.name).trim();
+  if (!name) return null;
+  const calendarType = raw.calendarType === 'lunar' ? 'lunar' : 'solar';
+  const repeatYearly = raw.repeatYearly !== false;
+
+  if (calendarType === 'lunar') {
+    const hasMonth = raw.lunarMonth !== null && raw.lunarMonth !== undefined && raw.lunarMonth !== '';
+    const hasDay = raw.lunarDay !== null && raw.lunarDay !== undefined && raw.lunarDay !== '';
+    const lunarMonth = hasMonth ? Number(raw.lunarMonth) : NaN;
+    const lunarDay = hasDay ? Number(raw.lunarDay) : NaN;
+    if (
+      !Number.isInteger(lunarMonth) ||
+      lunarMonth < 1 ||
+      lunarMonth > 12 ||
+      !Number.isInteger(lunarDay) ||
+      lunarDay < 1 ||
+      lunarDay > 30
+    ) {
+      return null;
+    }
+    const hasYear = raw.lunarYear !== null && raw.lunarYear !== undefined && raw.lunarYear !== '';
+    const parsedYear = hasYear ? Number(raw.lunarYear) : NaN;
+    const lunarYear =
+      Number.isInteger(parsedYear) && parsedYear >= 1900 && parsedYear <= 2200
+        ? parsedYear
+        : null;
+    return {
+      id: toCleanString(raw.id) || `ann-${idx}`,
+      name,
+      calendarType: 'lunar',
+      date: toCleanString(raw.date).trim(),
+      lunarYear,
+      lunarMonth,
+      lunarDay,
+      repeatYearly,
+      createdAt: toCleanString(raw.createdAt) || new Date().toISOString(),
+    };
+  }
+
   const date = toCleanString(raw.date).trim();
-  if (!name || !date) return null;
+  if (!date) return null;
   return {
     id: toCleanString(raw.id) || `ann-${idx}`,
     name,
+    calendarType: 'solar',
     date,
-    calendarType: raw.calendarType === 'lunar' ? 'lunar' : 'solar',
-    repeatYearly: raw.repeatYearly !== false,
-    ...(Number.isInteger(Number(raw.lunarMonth)) ? { lunarMonth: Number(raw.lunarMonth) } : {}),
-    ...(Number.isInteger(Number(raw.lunarDay)) ? { lunarDay: Number(raw.lunarDay) } : {}),
+    lunarYear: null,
+    lunarMonth: null,
+    lunarDay: null,
+    repeatYearly,
     createdAt: toCleanString(raw.createdAt) || new Date().toISOString(),
   };
 }

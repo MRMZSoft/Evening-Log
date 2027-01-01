@@ -112,14 +112,16 @@ export function CapsuleDrawer({
   // 向统一音频会话注册停止回调，使播报/试听/彩蛋起播时自动停止胶囊播放
   useEffect(() => registerExternalStopper('capsule', stopPlayback), [registerExternalStopper, stopPlayback]);
 
+  const cancelRecorder = recorder.cancel;
+
   // 关闭抽屉时停止播放、取消正在进行的录音、重置删除二次确认
   useEffect(() => {
     if (!open) {
       stopPlayback();
-      recorder.cancel();
+      cancelRecorder();
       setConfirmDeleteId(null);
     }
-  }, [open, stopPlayback, recorder.cancel]);
+  }, [open, stopPlayback, cancelRecorder]);
   useEffect(() => stopPlayback, [stopPlayback]);
 
   const handlePressStart = (e) => {

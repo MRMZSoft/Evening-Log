@@ -290,7 +290,7 @@ export function clearAllStorage() {
   } catch {
     // ignore
   }
-  clearHeavyDataStore();
+  return clearHeavyDataStore();
 }
 
 export function getAllPersonas(customPersonas = []) {

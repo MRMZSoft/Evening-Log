@@ -5,9 +5,14 @@ const DB_VERSION = 2;
 const STORE_NAME = 'broadcast_audio';
 export const CAPSULE_STORE_NAME = 'time_capsules';
 
+let cachedMediaDbPromise = null;
+
 export function openDb() {
-  return new Promise((resolve, reject) => {
+  if (cachedMediaDbPromise) return cachedMediaDbPromise;
+
+  cachedMediaDbPromise = new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
+      cachedMediaDbPromise = null;
       reject(new Error('当前环境不支持 IndexedDB'));
       return;
     }
@@ -21,9 +26,28 @@ export function openDb() {
         db.createObjectStore(CAPSULE_STORE_NAME, { keyPath: 'id' });
       }
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error || new Error('IndexedDB 打开失败'));
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => {
+        try {
+          db.close();
+        } catch {
+          // ignore
+        }
+        cachedMediaDbPromise = null;
+      };
+      db.onclose = () => {
+        cachedMediaDbPromise = null;
+      };
+      resolve(db);
+    };
+    req.onerror = () => {
+      cachedMediaDbPromise = null;
+      reject(req.error || new Error('IndexedDB 打开失败'));
+    };
   });
+
+  return cachedMediaDbPromise;
 }
 
 export async function saveCachedAudio(item) {

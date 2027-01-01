@@ -47,6 +47,30 @@ export async function deleteCapsuleAudio(id) {
   }
 }
 
+export async function pruneCapsuleAudio(keepIds = []) {
+  try {
+    const keepSet = new Set(keepIds);
+    const db = await openDb();
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(CAPSULE_STORE_NAME, 'readwrite');
+      const store = tx.objectStore(CAPSULE_STORE_NAME);
+      const keysReq = store.getAllKeys();
+      keysReq.onsuccess = () => {
+        const allKeys = keysReq.result || [];
+        allKeys.forEach((k) => {
+          if (!keepSet.has(k)) {
+            store.delete(k);
+          }
+        });
+      };
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    return false;
+  }
+}
+
 export async function clearAllCapsuleAudio() {
   try {
     const db = await openDb();

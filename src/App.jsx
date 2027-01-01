@@ -9,7 +9,7 @@ import { ScheduleView } from '@/pages/ScheduleView';
 import { HistoryView } from '@/pages/HistoryView';
 import { SettingsView } from '@/pages/SettingsView';
 import { DEFAULT_BODY_TAGS } from './data/presets';
-import { getTodayKey } from './utils/date';
+import { getTodayKey, parseDateKey } from './utils/date';
 import { buildScheduleContext } from './utils/calendarEvents';
 import { enrichEntryMemory } from './utils/memory';
 import { clearAudioCache, pruneCachedAudio } from './utils/audioCache';
@@ -27,7 +27,7 @@ import { MEDAL_DEFINITIONS, MEDAL_MAP } from '@/data/medals';
 import { fetchWeather, isWeatherCacheFresh } from './services/weatherApi';
 import { generateAutoDiaryWithApi } from './services/broadcastApi';
 import { buildAutoDiaryFacts, generateLocalAutoDiary } from './utils/autoDiary';
-import { clearAllCapsuleAudio, getDueCapsules } from './utils/capsuleStore';
+import { clearAllCapsuleAudio, getDueCapsules, pruneCapsuleAudio } from './utils/capsuleStore';
 import {
   addCheckInDate,
   createDefaultAchievements,
@@ -490,7 +490,7 @@ export default function App() {
   }, [state.customBodyTags]);
 
   const todayUncompletedTasks = useMemo(
-    () => buildScheduleContext(new Date(), state.schedules || []).todayUncompleted,
+    () => buildScheduleContext(parseDateKey(todayKey), state.schedules || []).todayUncompleted,
     [state.schedules, todayKey]
   );
 
@@ -1700,19 +1700,32 @@ export default function App() {
     );
   };
 
-  const handleRestoreBackup = async (normalizedState) => {
+  const handleRestoreBackup = async (normalizedState, { keepLocalCapsules = false } = {}) => {
     if (storageModeRef.current === 'hydrating') {
       await hydrationPromiseRef.current;
     }
 
     const prev = stateRef.current;
+    let nextCapsules = Array.isArray(normalizedState.capsules)
+      ? normalizedState.capsules
+      : [];
+    if (keepLocalCapsules) {
+      const localList = Array.isArray(prev.capsules) ? prev.capsules : [];
+      const mergedMap = new Map();
+      for (const c of nextCapsules) {
+        if (c?.id) mergedMap.set(c.id, c);
+      }
+      for (const c of localList) {
+        if (c?.id) mergedMap.set(c.id, c);
+      }
+      nextCapsules = Array.from(mergedMap.values());
+    }
+
     const merged = {
       ...normalizedState,
       version: CURRENT_SCHEMA_VERSION,
       idbMigrated: storageModeRef.current === 'idb',
-      // 若旧版备份不含时光胶囊元数据，则保留本机已有胶囊元数据，避免孤立本机录音 Blob
-      capsules:
-        normalizedState.capsules?.length > 0 ? normalizedState.capsules : prev.capsules || [],
+      capsules: nextCapsules,
     };
     const { achievements } = evaluateAchievements(merged, { silent: true });
     const nextState = { ...merged, achievements };
@@ -1749,8 +1762,11 @@ export default function App() {
       }
     }
 
-    // 清理与恢复后播报列表不再匹配的孤立 TTS 音频缓存
-    pruneCachedAudio((nextState.broadcasts || []).map((b) => b.id));
+    // 重置旧 TTS 音频缓存避免同 ID 播报命中旧音色，未勾选保留本机胶囊时同步清理孤儿胶囊录音
+    await clearAudioCache();
+    if (!keepLocalCapsules) {
+      await pruneCapsuleAudio(nextCapsules.map((c) => c.id));
+    }
 
     draftDirtyRef.current = false;
     clearDraftEntry();
@@ -1781,16 +1797,18 @@ export default function App() {
     return { ok: true, error: null };
   };
 
-  const handleResetAll = () => {
+  const handleResetAll = async () => {
     draftDirtyRef.current = false;
     setDraftRestored(false);
     setSaveError('');
     setStorageWarning('');
     setStopAudioSignal((n) => n + 1);
-    clearAllStorage();
-    clearAudioCache();
-    clearAllCapsuleAudio();
-    cancelMorningNotification();
+    await Promise.allSettled([
+      Promise.resolve(clearAllStorage()),
+      clearAudioCache(),
+      clearAllCapsuleAudio(),
+      cancelMorningNotification(),
+    ]);
     clearNativeDeviceData();
     const fresh = {
       ...createDefaultState(),

@@ -24,6 +24,7 @@ export function DataManageDrawer({
 }) {
   const isPrts = theme === 'prts';
   const [includeKeysInBackup, setIncludeKeysInBackup] = useState(false);
+  const [keepLocalCapsules, setKeepLocalCapsules] = useState(false);
   const [dataFeedback, setDataFeedback] = useState(null);
   const [restorePreview, setRestorePreview] = useState(null);
   const [restoreBusy, setRestoreBusy] = useState(false);
@@ -128,6 +129,7 @@ export function DataManageDrawer({
     try {
       const text = await file.text();
       const preview = parseBackupJson(text);
+      setKeepLocalCapsules(false);
       setRestorePreview(preview);
     } catch (err) {
       setDataFeedback({
@@ -141,13 +143,14 @@ export function DataManageDrawer({
     if (!restorePreview?.normalized || restoreBusy) return;
     setRestoreBusy(true);
     try {
-      const res = await onRestoreBackup?.(restorePreview.normalized);
+      const res = await onRestoreBackup?.(restorePreview.normalized, { keepLocalCapsules });
       if (res && res.ok === false) {
         setDataFeedback({
           type: 'err',
           msg: res.error || '恢复写入本地存储失败，未修改现有数据',
         });
         setRestorePreview(null);
+        setKeepLocalCapsules(false);
         return;
       }
       const { entries, schedules, anniversaries, customPersonas } = restorePreview.stats;
@@ -156,6 +159,7 @@ export function DataManageDrawer({
           ? `（校验时已自动清理 ${restorePreview.warnings.length} 类异常项）`
           : '';
       setRestorePreview(null);
+      setKeepLocalCapsules(false);
       setDataFeedback({
         type: 'ok',
         msg: `已恢复 ${entries} 篇日记、${schedules} 条日程、${anniversaries} 个纪念日、${customPersonas} 套风格${warnSuffix}`,
@@ -312,7 +316,7 @@ export function DataManageDrawer({
         {restorePreview && (
           <div className="space-y-4 text-xs">
             <p className="leading-relaxed text-ink-secondary">
-              导入后将覆盖当前本地数据，建议先导出一份当前备份。
+              导入后将覆盖当前本地数据并重置旧播报音频缓存（文本与设置完整保留），建议先导出一份当前备份。
             </p>
             <div className="space-y-2 rounded-2xl bg-card-elevated p-3.5">
               <div className="flex justify-between">
@@ -360,6 +364,19 @@ export function DataManageDrawer({
               <div className="rounded-xl bg-bg/50 px-3 py-2 text-[0.6875rem] leading-relaxed text-ink-muted">
                 注：备份仅包含时光胶囊元数据，录音音频仍保留在原录制设备的本地 IndexedDB。
               </div>
+            )}
+            {(state.capsules?.length || 0) > 0 && (
+              <label className="flex cursor-pointer items-start gap-2 rounded-xl bg-card-elevated/60 px-3 py-2.5 text-[0.6875rem] leading-relaxed text-ink-secondary">
+                <input
+                  type="checkbox"
+                  checked={keepLocalCapsules}
+                  onChange={(e) => setKeepLocalCapsules(e.target.checked)}
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[#22BBFF]"
+                />
+                <span>
+                  保留本机现有 {state.capsules.length} 个语音胶囊与录音（不勾选则按备份完全覆盖并清理未引用的本机胶囊录音）
+                </span>
+              </label>
             )}
             {restorePreview.warnings?.length > 0 && (
               <div className="rounded-xl bg-danger/10 px-3 py-2 text-[0.6875rem] leading-relaxed text-danger">

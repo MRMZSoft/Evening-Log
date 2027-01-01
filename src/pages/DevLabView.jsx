@@ -27,7 +27,7 @@ export function DevLabView({
 }) {
   const isPrts = theme === 'prts';
   const [previewMode, setPreviewMode] = useState('actual'); // 'actual' | 'unlocked' | 'trimmed'
-  const medals = achievements?.medals || {};
+  const medals = useMemo(() => achievements?.medals || {}, [achievements?.medals]);
   const stats = achievements?.stats || {};
   const checkIns = achievements?.checkIns || { totalDays: 0, currentStreak: 0 };
 

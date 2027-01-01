@@ -29,6 +29,7 @@ import {
   getStatusLabel,
   getTimeGreeting,
   getTodayKey,
+  parseDateKey,
 } from '@/utils/date';
 import {
   formatOffsetLabel,
@@ -96,7 +97,7 @@ export function RecordView({
 
   const todayStr = getTodayKey();
   const { lunarLabel, topEvents, nearestAnn } = useMemo(() => {
-    const now = new Date();
+    const now = parseDateKey(todayStr);
     const events = getUpcomingCalendarEvents(now, anniversaries, 3);
     const nearest = getNearestAnniversary(now, anniversaries, 30);
     return {

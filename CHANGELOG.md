@@ -55,7 +55,8 @@ All notable changes to **Evening Log (晚间简报)** will be documented in this
   - 新增统一 Schema 校验与跨版本迁移引擎（`src/utils/schema.js`，`v1/v2 → v3`），旧版用户首次启动自动无损迁入 `IndexedDB`（仅在事务确认提交后收缩 `localStorage`，失败时自动保留兼容存储）；
   - 强化保存与备份恢复的显式持久化反馈：写入失败时明确提示原因并保留草稿，不再误显“已保存 / 已归档”；异常抢救导出同时打包 `IndexedDB` 数据快照；备份导入严格清洗异常字段并在恢复后自动清理孤立 TTS 音频缓存、保留旧备份未覆盖的本机胶囊元数据；
   - Android 端补充 `data_extraction_rules.xml` 与 `backup_rules.xml`，在 Android 12+ 下同步禁止云备份与换机直传导出本地日记与 API Key，并新增 `storageAndSchema.test.js` 单元测试；
-  - 最终筛查修复：同步更新 `stateRef.current` 消除本地模拟播报同帧写盘竞态（避免空模板覆盖当日正文）；新增 `persistIdbWhenReady` 与水合合并保护，防止冷启动水合窗口（~10ms）内的极速写入丢盘；`sanitizeBroadcast` 保留 `contextKey` 与 `keywords` 字段，修复刷新后丢失播报过期指纹的问题。
+  - 最终筛查修复：同步更新 `stateRef.current` 消除本地模拟播报同帧写盘竞态（避免空模板覆盖当日正文）；新增 `persistIdbWhenReady` 与水合合并保护，防止冷启动水合窗口（~10ms）内的极速写入丢盘；`sanitizeBroadcast` 保留 `contextKey` 与 `keywords` 字段，修复刷新后丢失播报过期指纹的问题；
+  - 回归修复：修复 `sanitizeAnniversary` 误弃空 `date` 的农历纪念日、丢弃 `lunarYear` 与公历 `null` 误转 `0` 的问题；加固充电提醒「通知使用权」前置校验；恢复备份新增本机胶囊显式保留选项并清理孤儿录音与旧 TTS 缓存；`audioCache` 改为单连接复用、`handleResetAll` 等待 IndexedDB 异步清空；清理全项目 11 条 ESLint hooks 警告，并优化 Tag 工作流对已发布 Release 的和平跳过处理。
 
 ## [1.0.1] - 2026-12-30
 

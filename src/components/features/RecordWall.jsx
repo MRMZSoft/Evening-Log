@@ -3,7 +3,7 @@ import { Footprints, MoonStar, Radio, Sparkles } from 'lucide-react';
 import { SideDrawer } from '@/components/ui/SideDrawer';
 import { SanityCurveChart } from '@/components/features/SanityCurveChart';
 import { MedalShowcase } from '@/components/features/MedalShowcase';
-import { formatDateDisplay, formatTimeShort, getTodayKey } from '@/utils/date';
+import { formatDateDisplay, formatTimeShort, getTodayKey, parseDateKey } from '@/utils/date';
 import { buildLocalSummary, extractLocalKeywords } from '@/utils/memory';
 
 const DECK_GROUPS = [
@@ -14,9 +14,9 @@ const DECK_GROUPS = [
   { label: 'B5 · 医疗部 / MEDBAY', count: 7 },
 ];
 
-function getRecentDays(total = 35) {
+function getRecentDays(total = 35, baseDate = new Date()) {
   const days = [];
-  const now = new Date();
+  const now = baseDate instanceof Date ? baseDate : new Date();
   for (let i = total - 1; i >= 0; i -= 1) {
     const dt = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
     const y = dt.getFullYear();
@@ -114,7 +114,7 @@ export function RecordWall({
   const todayKey = getTodayKey();
   const [selectedDate, setSelectedDate] = useState(null);
 
-  const days = useMemo(() => getRecentDays(35), [todayKey]);
+  const days = useMemo(() => getRecentDays(35, parseDateKey(todayKey)), [todayKey]);
   const litCount = useMemo(
     () => days.filter((d) => Boolean(entries?.[d.dateKey])).length,
     [days, entries]

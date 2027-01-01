@@ -170,8 +170,8 @@ jobs:
           if gh release view "$VERSION_TAG" >/dev/null 2>&1; then
             IS_DRAFT="$(gh release view "$VERSION_TAG" --json isDraft --jq '.isDraft')"
             if [ "$IS_DRAFT" != "true" ]; then
-              echo "::error::Release $VERSION_TAG is already published. Use a new version tag or upload manually to avoid overwriting a published release."
-              exit 1
+              echo "::notice::Release $VERSION_TAG is already published; skipping automatic release upload to preserve the published release. Signed APK is still available in Actions Artifacts."
+              exit 0
             fi
             gh release upload "$VERSION_TAG" \
               "release-out/${APK_NAME}" \

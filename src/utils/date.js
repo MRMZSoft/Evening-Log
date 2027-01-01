@@ -5,6 +5,14 @@ export function getTodayKey(date = new Date()) {
   return `${y}-${m}-${d}`;
 }
 
+export function parseDateKey(dateKey) {
+  const parts = String(dateKey || '').split('-').map(Number);
+  if (parts.length === 3 && !parts.some(Number.isNaN)) {
+    return new Date(parts[0], parts[1] - 1, parts[2]);
+  }
+  return new Date();
+}
+
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 const WEEKDAYS_EN = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
 

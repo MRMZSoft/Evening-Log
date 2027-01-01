@@ -3,6 +3,7 @@ import {
   CURRENT_SCHEMA_VERSION,
   isValidDateKey,
   migrateAndValidateState,
+  sanitizeAnniversary,
   sanitizeAvatarsMap,
   sanitizeBroadcast,
   sanitizeEntry,
@@ -116,6 +117,93 @@ describe('schema validation and v1/v2 -> v3 migration', () => {
     expect(Object.keys(state.entries)).toEqual(['2027-01-01']);
     expect(state.schedules).toHaveLength(1);
     expect(warnings.length).toBe(2);
+  });
+
+  it('preserves recurring and one-time lunar anniversaries as well as solar anniversaries', () => {
+    const recurringLunar = sanitizeAnniversary({
+      id: 'ann-lunar-1',
+      name: '中秋聚会',
+      calendarType: 'lunar',
+      date: '',
+      lunarYear: null,
+      lunarMonth: 8,
+      lunarDay: 15,
+      repeatYearly: true,
+    });
+    expect(recurringLunar).not.toBeNull();
+    expect(recurringLunar.calendarType).toBe('lunar');
+    expect(recurringLunar.lunarMonth).toBe(8);
+    expect(recurringLunar.lunarDay).toBe(15);
+    expect(recurringLunar.lunarYear).toBeNull();
+
+    const oneTimeLunar = sanitizeAnniversary({
+      id: 'ann-lunar-2',
+      name: '一次性农历节点',
+      calendarType: 'lunar',
+      date: '',
+      lunarYear: 2027,
+      lunarMonth: 5,
+      lunarDay: 5,
+      repeatYearly: false,
+    });
+    expect(oneTimeLunar).not.toBeNull();
+    expect(oneTimeLunar.lunarYear).toBe(2027);
+    expect(oneTimeLunar.repeatYearly).toBe(false);
+
+    const solar = sanitizeAnniversary({
+      id: 'ann-solar-1',
+      name: '公历纪念日',
+      calendarType: 'solar',
+      date: '2027-05-01',
+      lunarMonth: null,
+      lunarDay: null,
+      repeatYearly: true,
+    });
+    expect(solar).not.toBeNull();
+    expect(solar.lunarMonth).toBeNull();
+    expect(solar.lunarDay).toBeNull();
+
+    expect(
+      sanitizeAnniversary({
+        name: '非法农历',
+        calendarType: 'lunar',
+        date: '',
+        lunarMonth: 15,
+        lunarDay: 99,
+      })
+    ).toBeNull();
+
+    const rawBackup = JSON.stringify({
+      backupVersion: 3,
+      data: {
+        anniversaries: [
+          {
+            id: 'a1',
+            name: '公历日',
+            calendarType: 'solar',
+            date: '2027-05-01',
+            lunarMonth: null,
+            lunarDay: null,
+            repeatYearly: true,
+          },
+          {
+            id: 'a2',
+            name: '农历日',
+            calendarType: 'lunar',
+            date: '',
+            lunarMonth: 8,
+            lunarDay: 15,
+            lunarYear: null,
+            repeatYearly: true,
+          },
+        ],
+      },
+    });
+    const { normalized, stats, warnings } = parseBackupJson(rawBackup);
+    expect(stats.anniversaries).toBe(2);
+    expect(warnings).toHaveLength(0);
+    expect(normalized.anniversaries[1].calendarType).toBe('lunar');
+    expect(normalized.anniversaries[1].lunarMonth).toBe(8);
   });
 });
 

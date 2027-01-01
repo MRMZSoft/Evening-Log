@@ -1,14 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import { Activity, MoonStar } from 'lucide-react';
-import { formatDateDisplay, getTodayKey } from '@/utils/date';
+import { formatDateDisplay, getTodayKey, parseDateKey } from '@/utils/date';
 
 const RANGES = [
   { id: 7, label: '近 7 天' },
   { id: 30, label: '近 30 天' },
 ];
 
-function buildRecentDatePoints(entries, daysCount, targetMax) {
-  const now = new Date();
+function buildRecentDatePoints(entries, daysCount, targetMax, baseDate = new Date()) {
+  const now = baseDate instanceof Date ? baseDate : new Date();
   const points = [];
   for (let i = daysCount - 1; i >= 0; i -= 1) {
     const dt = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
@@ -66,7 +66,7 @@ export function SanityCurveChart({ theme, entries, onSelectDate }) {
 
   const todayKey = getTodayKey();
   const points = useMemo(
-    () => buildRecentDatePoints(entries, rangeDays, targetMax),
+    () => buildRecentDatePoints(entries, rangeDays, targetMax, parseDateKey(todayKey)),
     [entries, rangeDays, targetMax, todayKey]
   );
 
