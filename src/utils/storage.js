@@ -6,6 +6,7 @@ import {
   DEFAULT_WEATHER_CONFIG,
 } from '../data/presets';
 import { getTodayKey } from '../utils/date';
+import { createDefaultAchievements, normalizeAchievements } from './achievementEngine';
 
 export const STORAGE_KEY = 'evening_diary_app_v1';
 export const DRAFT_STORAGE_KEY = 'evening_diary_draft_v1';
@@ -21,6 +22,7 @@ export function createEmptyEntry(dateKey = getTodayKey(), theme = 'minimal') {
     sleepHours: '',
     bodyTags: [],
     diary: '',
+    fragments: [],
     dailySong: { title: '', artist: '', count: 0 },
     keywords: [],
     summary: '',
@@ -65,6 +67,7 @@ export function createDefaultState() {
       enabled: false,
     },
     capsules: [],
+    achievements: createDefaultAchievements(),
     deviceInsights: {
       usageStats: null,
       songsData: null,
@@ -98,6 +101,25 @@ export function loadInitialState() {
       (!rawApi.baseUrl || rawApi.baseUrl === DEFAULT_API_CONFIG.baseUrl)
         ? { ...rawApi, model: DEFAULT_API_CONFIG.model }
         : rawApi;
+    const inferredProvider =
+      migratedApi.provider ||
+      (!migratedApi.baseUrl || String(migratedApi.baseUrl).includes('api.deepseek.com')
+        ? 'deepseek'
+        : String(migratedApi.baseUrl).includes('api.openai.com')
+          ? 'openai'
+          : String(migratedApi.baseUrl).includes('siliconflow')
+            ? 'siliconflow'
+            : String(migratedApi.baseUrl).includes('bigmodel.cn')
+              ? 'zhipu'
+              : 'custom');
+    const mergedKeysByProvider = {
+      ...(migratedApi.keysByProvider && typeof migratedApi.keysByProvider === 'object'
+        ? migratedApi.keysByProvider
+        : {}),
+    };
+    if (migratedApi.apiKey?.trim() && !mergedKeysByProvider[inferredProvider]) {
+      mergedKeysByProvider[inferredProvider] = migratedApi.apiKey;
+    }
 
     const merged = {
       ...defaults,
@@ -105,6 +127,8 @@ export function loadInitialState() {
       apiConfig: {
         ...DEFAULT_API_CONFIG,
         ...migratedApi,
+        provider: inferredProvider,
+        keysByProvider: mergedKeysByProvider,
       },
       weatherConfig: {
         ...DEFAULT_WEATHER_CONFIG,
@@ -117,6 +141,10 @@ export function loadInitialState() {
       ambientConfig: {
         ...defaults.ambientConfig,
         ...(parsed.ambientConfig || {}),
+        type:
+          parsed.ambientConfig?.type === 'bgm-secret-channel'
+            ? 'rain'
+            : parsed.ambientConfig?.type || defaults.ambientConfig.type,
         // 浏览器刷新后音频无法自动播放，始终以关闭状态启动，避免开关显示开启却无声
         enabled: false,
       },
@@ -144,6 +172,7 @@ export function loadInitialState() {
         ...(parsed.chargeInviteConfig || {}),
       },
       capsules: Array.isArray(parsed.capsules) ? parsed.capsules : [],
+      achievements: normalizeAchievements(parsed.achievements),
       deviceInsights: {
         usageStats: parsed.deviceInsights?.usageStats || null,
         songsData: parsed.deviceInsights?.songsData || null,

@@ -4,4 +4,8 @@
     <string name="title_activity_main">晚间简报</string>
     <string name="package_name">com.yybeveninglog.app</string>
     <string name="custom_url_scheme">com.yybeveninglog.app</string>
+    <string name="widget_2x2_label">终端·理智</string>
+    <string name="widget_2x2_desc">极简 2×2 理智监测微件与速记直达</string>
+    <string name="widget_4x2_label">终端·简报</string>
+    <string name="widget_4x2_desc">极简 4×2 终端横卡：实时理智、每日一言与速记/播报直达</string>
 </resources>

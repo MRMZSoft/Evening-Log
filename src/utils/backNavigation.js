@@ -6,6 +6,7 @@ export const BACK_PRIORITY = {
   TAB: 10,
   SUBVIEW: 50,
   DRAWER: 100,
+  MODAL: 150,
 };
 
 const DEPTH_STATE_KEY = '__eveningLogBackDepth';

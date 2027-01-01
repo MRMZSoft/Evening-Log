@@ -36,7 +36,13 @@ function writeCachedQuote(theme, mode, quote) {
   }
 }
 
-export function DailyQuoteCard({ theme, quoteMode = 'auto', customQuotes = [], todayKey }) {
+export function DailyQuoteCard({
+  theme,
+  quoteMode = 'auto',
+  customQuotes = [],
+  todayKey,
+  onQuoteChange,
+}) {
   const isPrts = theme === 'prts';
   const [quote, setQuote] = useState(
     () => readCachedQuote(theme, quoteMode) || pickLocalQuote(theme, customQuotes)
@@ -89,6 +95,13 @@ export function DailyQuoteCard({ theme, quoteMode = 'auto', customQuotes = [], t
     }
     loadQuote(false);
   }, [theme, quoteMode, todayKey, customQuotes]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Notify parent whenever the displayed daily quote changes (e.g. to sync Android 4x2 widget)
+  useEffect(() => {
+    if (quote?.text) {
+      onQuoteChange?.(quote.text);
+    }
+  }, [quote?.text, onQuoteChange]);
 
   const handleRefresh = () => {
     hapticTap();

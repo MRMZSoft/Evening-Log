@@ -40,7 +40,7 @@ function splitSentencesForTts(text, maxLen = 75) {
   return chunks;
 }
 
-export function useSpeech({ rate = 0.95, voiceURI = '' } = {}) {
+export function useSpeech({ rate = 0.95, voiceURI = '', onComplete } = {}) {
   const supported =
     typeof window !== 'undefined' &&
     'speechSynthesis' in window &&
@@ -54,12 +54,14 @@ export function useSpeech({ rate = 0.95, voiceURI = '' } = {}) {
   const utteranceRef = useRef(null);
   const preRollRef = useRef(null);
   const speakSessionRef = useRef(0);
+  const onCompleteRef = useRef(onComplete);
+  useEffect(() => {
+    onCompleteRef.current = onComplete;
+  }, [onComplete]);
 
-  // Cloud / cached Blob playback via Web Audio for true 0.5s fade-in
+  // Cloud / cached Blob playback via native HTML5 Audio + smooth JS volume ramp
+  // (bypasses createMediaElementSource so Huawei EMUI / HarmonyOS WebViews never output silence)
   const audioElRef = useRef(null);
-  const audioCtxRef = useRef(null);
-  const audioSourceRef = useRef(null);
-  const audioGainRef = useRef(null);
   const audioUrlRef = useRef(null);
   const fadeTimersRef = useRef([]);
 
@@ -68,33 +70,20 @@ export function useSpeech({ rate = 0.95, voiceURI = '' } = {}) {
       clearTimeout(preRollRef.current);
       preRollRef.current = null;
     }
-    fadeTimersRef.current.forEach((t) => clearTimeout(t));
+    fadeTimersRef.current.forEach((t) => {
+      clearTimeout(t);
+      clearInterval(t);
+    });
     fadeTimersRef.current = [];
   };
 
   const cleanupAudioEl = useCallback(() => {
     if (audioElRef.current) {
       audioElRef.current.pause();
-      audioElRef.current.src = '';
+      audioElRef.current.removeAttribute('src');
       audioElRef.current.onended = null;
       audioElRef.current.onerror = null;
       audioElRef.current = null;
-    }
-    if (audioSourceRef.current) {
-      try {
-        audioSourceRef.current.disconnect();
-      } catch {
-        // ignore
-      }
-      audioSourceRef.current = null;
-    }
-    if (audioGainRef.current) {
-      try {
-        audioGainRef.current.disconnect();
-      } catch {
-        // ignore
-      }
-      audioGainRef.current = null;
     }
     if (audioUrlRef.current) {
       URL.revokeObjectURL(audioUrlRef.current);
@@ -120,10 +109,6 @@ export function useSpeech({ rate = 0.95, voiceURI = '' } = {}) {
       clearTimers();
       window.speechSynthesis.cancel();
       cleanupAudioEl();
-      if (audioCtxRef.current) {
-        audioCtxRef.current.close().catch(() => {});
-        audioCtxRef.current = null;
-      }
     };
   }, [supported, loadVoices, cleanupAudioEl]);
 
@@ -150,44 +135,33 @@ export function useSpeech({ rate = 0.95, voiceURI = '' } = {}) {
         const url = URL.createObjectURL(blob);
         audioUrlRef.current = url;
 
-        const audio = new Audio(url);
+        const audio = new Audio();
+        audio.playsInline = true;
+        audio.setAttribute('playsinline', '');
+        audio.setAttribute('webkit-playsinline', '');
         audio.playbackRate = Math.min(2.0, Math.max(0.5, Number(overrideRate ?? rate) || 1));
+        audio.volume = 0.01;
+        audio.src = url;
         audioElRef.current = audio;
 
-        const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        if (AudioCtx) {
-          if (!audioCtxRef.current) {
-            audioCtxRef.current = new AudioCtx();
+        const steps = Math.max(1, Math.round(fadeInMs / 35));
+        let step = 0;
+        const ramp = setInterval(() => {
+          if (audioElRef.current !== audio) {
+            clearInterval(ramp);
+            return;
           }
-          const ctx = audioCtxRef.current;
-          if (ctx.state === 'suspended') {
-            ctx.resume().catch(() => {});
-          }
-          const source = ctx.createMediaElementSource(audio);
-          const gain = ctx.createGain();
-          gain.gain.setValueAtTime(0.001, ctx.currentTime);
-          gain.gain.linearRampToValueAtTime(1.0, ctx.currentTime + fadeInMs / 1000);
-          source.connect(gain);
-          gain.connect(ctx.destination);
-          audioSourceRef.current = source;
-          audioGainRef.current = gain;
-        } else {
-          audio.volume = 0;
-          const steps = 10;
-          for (let i = 1; i <= steps; i += 1) {
-            const t = setTimeout(() => {
-              if (audioElRef.current === audio) {
-                audio.volume = i / steps;
-              }
-            }, (fadeInMs / steps) * i);
-            fadeTimersRef.current.push(t);
-          }
-        }
+          step += 1;
+          audio.volume = Math.min(1, step / steps);
+          if (step >= steps) clearInterval(ramp);
+        }, 35);
+        fadeTimersRef.current.push(ramp);
 
         audio.onended = () => {
           cleanupAudioEl();
           setPlayingSource(null);
           setStatus('idle');
+          onCompleteRef.current?.();
         };
         audio.onerror = () => {
           cleanupAudioEl();
@@ -239,6 +213,7 @@ export function useSpeech({ rate = 0.95, voiceURI = '' } = {}) {
           setPlayingSource(null);
           setStatus('idle');
           setCharIndex(0);
+          onCompleteRef.current?.();
           return;
         }
 
@@ -301,15 +276,20 @@ export function useSpeech({ rate = 0.95, voiceURI = '' } = {}) {
           audioElRef.current.pause();
           setStatus('paused');
         } else if (status === 'paused') {
-          if (audioCtxRef.current && audioGainRef.current) {
-            const now = audioCtxRef.current.currentTime;
-            audioGainRef.current.gain.cancelScheduledValues(now);
-            audioGainRef.current.gain.setValueAtTime(0.05, now);
-            audioGainRef.current.gain.linearRampToValueAtTime(1.0, now + 0.35);
-          } else {
-            audioElRef.current.volume = 1.0;
-          }
-          audioElRef.current.play().catch(() => {});
+          const audio = audioElRef.current;
+          audio.volume = 0.05;
+          let step = 0;
+          const ramp = setInterval(() => {
+            if (audioElRef.current !== audio) {
+              clearInterval(ramp);
+              return;
+            }
+            step += 1;
+            audio.volume = Math.min(1, 0.05 + 0.95 * (step / 10));
+            if (step >= 10) clearInterval(ramp);
+          }, 35);
+          fadeTimersRef.current.push(ramp);
+          audio.play().catch(() => {});
           setStatus('playing');
         }
         return;
@@ -340,33 +320,23 @@ export function useSpeech({ rate = 0.95, voiceURI = '' } = {}) {
       clearTimers();
       if (playingSource === 'cloud' && audioElRef.current) {
         const audio = audioElRef.current;
-        if (audioCtxRef.current && audioGainRef.current) {
-          const now = audioCtxRef.current.currentTime;
-          audioGainRef.current.gain.cancelScheduledValues(now);
-          audioGainRef.current.gain.setValueAtTime(
-            Math.max(0.001, audioGainRef.current.gain.value),
-            now
-          );
-          audioGainRef.current.gain.linearRampToValueAtTime(0.001, now + fadeMs / 1000);
-        } else {
-          const startVol = audio.volume;
-          const steps = 8;
-          for (let i = 1; i <= steps; i += 1) {
-            const t = setTimeout(() => {
-              if (audioElRef.current === audio) {
-                audio.volume = Math.max(0, startVol * (1 - i / steps));
-              }
-            }, (fadeMs / steps) * i);
-            fadeTimersRef.current.push(t);
+        const startVol = audio.volume;
+        const steps = 10;
+        let step = 0;
+        const ramp = setInterval(() => {
+          if (audioElRef.current !== audio) {
+            clearInterval(ramp);
+            return;
           }
-        }
-        const stopT = setTimeout(() => {
-          if (audioElRef.current === audio) {
+          step += 1;
+          audio.volume = Math.max(0, startVol * (1 - step / steps));
+          if (step >= steps) {
+            clearInterval(ramp);
             audio.pause();
             setStatus('paused');
           }
-        }, fadeMs + 30);
-        fadeTimersRef.current.push(stopT);
+        }, Math.max(25, Math.round(fadeMs / steps)));
+        fadeTimersRef.current.push(ramp);
         return;
       }
 

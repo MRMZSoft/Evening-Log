@@ -213,6 +213,41 @@ export function onNativeBackButton(callback) {
   };
 }
 
+// ===== 自定义备份导出位置（Android SAF） =====
+
+export async function getBackupDirectory() {
+  if (!isDeviceInsightsAvailable()) return { uri: null, displayName: null, unsupported: true };
+  try {
+    return await NativeDeviceInsights.getBackupDirectory();
+  } catch {
+    return { uri: null, displayName: null, error: true };
+  }
+}
+
+export async function pickBackupDirectory() {
+  if (!isDeviceInsightsAvailable()) return { cancelled: true, unsupported: true };
+  return await NativeDeviceInsights.pickBackupDirectory();
+}
+
+export async function clearBackupDirectory() {
+  if (!isDeviceInsightsAvailable()) return { cleared: true, unsupported: true };
+  try {
+    return await NativeDeviceInsights.clearBackupDirectory();
+  } catch {
+    return { cleared: false, error: true };
+  }
+}
+
+export async function saveBackupFileNative({ filename, content, mimeType, useCreateDialog = false }) {
+  if (!isDeviceInsightsAvailable()) return { saved: false, unsupported: true };
+  return await NativeDeviceInsights.saveBackupFile({
+    filename,
+    content,
+    mimeType,
+    useCreateDialog,
+  });
+}
+
 // 根页面二次确认返回时退出 Android Activity
 export async function exitNativeApp() {
   if (!isDeviceInsightsAvailable()) return { ok: false, unsupported: true };
@@ -222,4 +257,62 @@ export async function exitNativeApp() {
   } catch {
     return { ok: false, error: true };
   }
+}
+
+// ===== Android 原生桌面小组件（2×2 理智微件 / 4×2 终端横卡）数据同步与点击直达 =====
+
+export async function updateWidgetData({
+  sanity,
+  maxSanity = 135,
+  sanityUpdatedAt = Date.now(),
+  recoverMinutesPerPoint = 6,
+  checkedInToday = false,
+  quote = '',
+  theme = 'prts',
+} = {}) {
+  if (!isDeviceInsightsAvailable()) return { ok: false, unsupported: true };
+  try {
+    await NativeDeviceInsights.updateWidgetData({
+      sanity: Math.max(0, Math.round(Number(sanity) || 0)),
+      maxSanity: Math.max(1, Math.round(Number(maxSanity) || (theme === 'prts' ? 135 : 100))),
+      sanityUpdatedAt: Number(sanityUpdatedAt) || Date.now(),
+      recoverMinutesPerPoint: Math.max(1, Math.round(Number(recoverMinutesPerPoint) || 6)),
+      checkedInToday: Boolean(checkedInToday),
+      quote: String(quote || '').trim(),
+      theme: theme === 'minimal' ? 'minimal' : 'prts',
+    });
+    return { ok: true };
+  } catch {
+    return { ok: false, error: true };
+  }
+}
+
+// 监听桌面小组件点击直达动作（兼容冷启动 consumePendingWidgetAction 与热启动 widgetAction 事件）
+export function onWidgetAction(callback) {
+  if (!isDeviceInsightsAvailable()) return () => {};
+  let handle = null;
+  let cancelled = false;
+
+  NativeDeviceInsights.addListener('widgetAction', (data) => {
+    if (!cancelled && data?.action) callback?.(data.action);
+  })
+    .then((h) => {
+      if (cancelled) {
+        h?.remove?.();
+      } else {
+        handle = h;
+        // 监听就绪后再消费冷启动缓存动作，彻底避免时序竞争
+        NativeDeviceInsights.consumePendingWidgetAction()
+          .then((res) => {
+            if (!cancelled && res?.action) callback?.(res.action);
+          })
+          .catch(() => {});
+      }
+    })
+    .catch(() => {});
+
+  return () => {
+    cancelled = true;
+    handle?.remove?.();
+  };
 }

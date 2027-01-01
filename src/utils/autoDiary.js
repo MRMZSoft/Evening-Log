@@ -21,6 +21,14 @@ export function buildAutoDiaryFacts({
   }
   if (entry?.bodyTags?.length) lines.push(`- 身体状态：${entry.bodyTags.join('、')}`);
 
+  if (Array.isArray(entry?.fragments) && entry.fragments.length > 0) {
+    const frags = entry.fragments
+      .filter((f) => f && f.text?.trim())
+      .map((f) => `[${f.time || '--:--'}] ${f.text.trim()}`)
+      .join('；');
+    if (frags) lines.push(`- 今日碎片速记：${frags}`);
+  }
+
   if (usageStats?.granted && usageStats.totalMinutes > 0) {
     const top = (usageStats.topApps || [])
       .slice(0, 3)

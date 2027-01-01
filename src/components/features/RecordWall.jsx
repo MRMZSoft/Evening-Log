@@ -1,7 +1,9 @@
 import React, { useMemo, useState } from 'react';
-import { Footprints, MoonStar, Sparkles } from 'lucide-react';
+import { Footprints, MoonStar, Radio, Sparkles } from 'lucide-react';
 import { SideDrawer } from '@/components/ui/SideDrawer';
-import { formatDateDisplay, getTodayKey } from '@/utils/date';
+import { SanityCurveChart } from '@/components/features/SanityCurveChart';
+import { MedalShowcase } from '@/components/features/MedalShowcase';
+import { formatDateDisplay, formatTimeShort, getTodayKey } from '@/utils/date';
 import { buildLocalSummary, extractLocalKeywords } from '@/utils/memory';
 
 const DECK_GROUPS = [
@@ -100,7 +102,14 @@ function getPrtsDormStyle(entry) {
   };
 }
 
-export function RecordWall({ theme, entries, onSelectEntry }) {
+export function RecordWall({
+  theme,
+  entries,
+  broadcasts = [],
+  achievements,
+  onManualCheckIn,
+  onSelectEntry,
+}) {
   const isPrts = theme === 'prts';
   const todayKey = getTodayKey();
   const [selectedDate, setSelectedDate] = useState(null);
@@ -112,6 +121,11 @@ export function RecordWall({ theme, entries, onSelectEntry }) {
   );
 
   const selectedEntry = selectedDate ? entries?.[selectedDate] || null : null;
+  const selectedBroadcast = selectedEntry
+    ? selectedEntry.savedBroadcast?.text?.trim()
+      ? selectedEntry.savedBroadcast
+      : (broadcasts || []).find((b) => b && b.date === selectedEntry.date && b.text?.trim()) || null
+    : null;
   const selectedKeywords = selectedEntry
     ? selectedEntry.keywords?.length
       ? selectedEntry.keywords
@@ -123,6 +137,13 @@ export function RecordWall({ theme, entries, onSelectEntry }) {
 
   return (
     <div className="space-y-4">
+      {/* Sanity / Status Curve Monitor */}
+      <SanityCurveChart
+        theme={theme}
+        entries={entries}
+        onSelectDate={(dateKey) => setSelectedDate(dateKey)}
+      />
+
       {/* Header stat bar */}
       <div className="surface-card space-y-4 p-4">
         <div className="flex items-end justify-between gap-3">
@@ -248,6 +269,13 @@ export function RecordWall({ theme, entries, onSelectEntry }) {
         )}
       </div>
 
+      {/* Low-Anxiety Check-in & 12 Hexagonal Medal Showcase (T3 -> T2 -> T1) */}
+      <MedalShowcase
+        theme={theme}
+        achievements={achievements}
+        onManualCheckIn={onManualCheckIn}
+      />
+
       {/* Day detail side drawer */}
       <SideDrawer
         open={Boolean(selectedDate)}
@@ -327,10 +355,56 @@ export function RecordWall({ theme, entries, onSelectEntry }) {
 
             {selectedEntry.diary?.trim() && (
               <div className="space-y-1 border-t border-line-subtle pt-3">
-                <div className="meta-label text-[0.625rem] text-ink-muted">完整记录</div>
+                <div className="meta-label text-[0.625rem] text-ink-muted">当日日记</div>
                 <p className="prts-serif whitespace-pre-wrap text-sm leading-relaxed text-ink">
                   {selectedEntry.diary}
                 </p>
+              </div>
+            )}
+
+            {Array.isArray(selectedEntry.fragments) && selectedEntry.fragments.length > 0 && (
+              <div className="space-y-1.5 border-t border-line-subtle pt-3">
+                <div className="meta-label text-[0.625rem] text-ink-muted">
+                  碎片速记（{selectedEntry.fragments.length}）
+                </div>
+                <div
+                  className={`space-y-1 rounded-xl p-2.5 text-[0.6875rem] ${
+                    isPrts ? 'bg-bg/60 font-mono' : 'bg-card-elevated/60'
+                  }`}
+                >
+                  {selectedEntry.fragments.map((f, idx) => (
+                    <div key={f.id || idx} className="flex gap-2 leading-relaxed">
+                      <span className={`metric-num shrink-0 ${isPrts ? 'text-[#38BDF8]' : 'text-accent'}`}>
+                        [{f.time || '--:--'}]
+                      </span>
+                      <span className="break-words text-ink-secondary">{f.text}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {selectedBroadcast && (
+              <div className="space-y-1.5 border-t border-line-subtle pt-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="meta-label inline-flex items-center gap-1 text-[0.625rem] text-accent">
+                    <Radio className="h-3 w-3" />
+                    当日晚间简报{selectedBroadcast.personaName ? ` · ${selectedBroadcast.personaName}` : ''}
+                  </span>
+                  {selectedBroadcast.createdAt && (
+                    <span className="metric-num text-[0.625rem] text-ink-muted">
+                      {selectedBroadcast.model && selectedBroadcast.model !== 'local-mock'
+                        ? `${selectedBroadcast.model} · `
+                        : ''}
+                      {formatTimeShort(selectedBroadcast.createdAt)}
+                    </span>
+                  )}
+                </div>
+                <div className="rounded-xl bg-card-elevated/75 p-3">
+                  <p className="prts-serif whitespace-pre-wrap text-xs leading-relaxed text-ink-secondary">
+                    {selectedBroadcast.text}
+                  </p>
+                </div>
               </div>
             )}
 

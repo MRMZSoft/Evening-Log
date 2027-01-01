@@ -1,8 +1,16 @@
 package com.yybeveninglog.app;
 
+import android.content.Intent;
+import android.graphics.Color;
 import android.os.Bundle;
+import android.text.TextUtils;
+import android.view.View;
 import androidx.activity.EdgeToEdge;
 import androidx.activity.OnBackPressedCallback;
+import androidx.activity.SystemBarStyle;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.PluginHandle;
 
@@ -12,10 +20,42 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(DeviceInsightsPlugin.class);
         super.onCreate(savedInstanceState);
-        EdgeToEdge.enable(this);
+
+        // 冷启动时捕获来自桌面小组件或充电通知的直达动作（避免旋转屏幕重复触发）
+        captureLaunchIntentAction(getIntent(), false);
+
+        int darkBarColor = Color.parseColor("#101113");
+        EdgeToEdge.enable(
+            this,
+            SystemBarStyle.dark(darkBarColor),
+            SystemBarStyle.dark(darkBarColor)
+        );
+
+        // 为 Android 15+ Edge-to-Edge 显式应用状态栏/刘海/导航栏/输入法安全区内边距，
+        // 避免滑动页面或顶部 Toast 与系统状态栏发生重叠
+        View contentView = findViewById(android.R.id.content);
+        if (contentView != null) {
+            contentView.setBackgroundColor(darkBarColor);
+            ViewCompat.setOnApplyWindowInsetsListener(contentView, (v, windowInsets) -> {
+                Insets bars = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
+                );
+                Insets ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
+                v.setPadding(
+                    bars.left,
+                    bars.top,
+                    bars.right,
+                    Math.max(bars.bottom, ime.bottom)
+                );
+                return WindowInsetsCompat.CONSUMED;
+            });
+            ViewCompat.requestApplyInsets(contentView);
+        }
 
         // 语音时光胶囊：放行 WebView 内 MediaRecorder / getUserMedia 的麦克风请求
+        // 同时关闭 WebView 的强制手势播放限制，修复华为/EMUI/HarmonyOS 等机型异步切歌或回调触发 BGM 时无声的问题
         if (getBridge() != null && getBridge().getWebView() != null) {
+            getBridge().getWebView().getSettings().setMediaPlaybackRequiresUserGesture(false);
             getBridge().getWebView().setWebChromeClient(new VoiceCapsuleWebChromeClient(getBridge()));
         }
 
@@ -36,5 +76,38 @@ public class MainActivity extends BridgeActivity {
                 getOnBackPressedDispatcher().onBackPressed();
             }
         });
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        // BridgeActivity.onNewIntent 已会触发 DeviceInsightsPlugin.handleOnNewIntent；
+        // 这里额外兜底确保热启动时即便插件未注册完成也不会丢失 widget_action
+        captureLaunchIntentAction(intent, true);
+    }
+
+    private void captureLaunchIntentAction(Intent intent, boolean dispatchImmediately) {
+        if (intent == null) return;
+        String widgetAction = intent.getStringExtra(WidgetUpdateHelper.EXTRA_WIDGET_ACTION);
+        if (TextUtils.isEmpty(widgetAction)) {
+            String openTab = intent.getStringExtra(ChargeInviteHelper.EXTRA_OPEN_TAB);
+            if ("broadcast".equals(openTab)) {
+                intent.removeExtra(ChargeInviteHelper.EXTRA_OPEN_TAB);
+                widgetAction = "charge_broadcast";
+            }
+        } else {
+            intent.removeExtra(WidgetUpdateHelper.EXTRA_WIDGET_ACTION);
+        }
+        if (!TextUtils.isEmpty(widgetAction)) {
+            if (dispatchImmediately && getBridge() != null) {
+                PluginHandle handle = getBridge().getPlugin("DeviceInsights");
+                if (handle != null && handle.getInstance() instanceof DeviceInsightsPlugin) {
+                    ((DeviceInsightsPlugin) handle.getInstance()).dispatchWidgetAction(widgetAction);
+                    return;
+                }
+            }
+            DeviceInsightsPlugin.setPendingWidgetAction(widgetAction);
+        }
     }
 }

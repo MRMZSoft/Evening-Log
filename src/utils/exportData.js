@@ -1,20 +1,10 @@
 import { BUILTIN_PERSONAS, DEFAULT_API_CONFIG, DEFAULT_TTS_CONFIG, DEFAULT_WEATHER_CONFIG } from '../data/presets';
 import { getTodayKey } from './date';
 import { createDefaultState } from './storage';
+import { writeExportFile } from './exportLocation';
+import { normalizeAchievements } from './achievementEngine';
 
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
-
-function triggerDownload(content, filename, mimeType) {
-  const blob = new Blob([content], { type: mimeType });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
 
 function getWeekdayLabel(dateKey) {
   const parts = String(dateKey || '').split('-').map(Number);
@@ -24,7 +14,7 @@ function getWeekdayLabel(dateKey) {
 }
 
 // 一键导出所有历史日记为排版清晰的 Markdown (.md)
-export function exportEntriesToMarkdown(entries = {}, userName = '') {
+export async function exportEntriesToMarkdown(entries = {}, userName = '') {
   const sorted = Object.values(entries || {})
     .filter((item) => item && item.date)
     .sort((a, b) => String(b.date).localeCompare(String(a.date)));
@@ -44,12 +34,12 @@ export function exportEntriesToMarkdown(entries = {}, userName = '') {
     .join('\n');
 
   if (sorted.length === 0) {
-    triggerDownload(
-      `${header}\n暂无已保存的日记记录。\n`,
-      `evening-diary-${today}.md`,
-      'text/markdown;charset=utf-8'
-    );
-    return 0;
+    const result = await writeExportFile({
+      content: `${header}\n暂无已保存的日记记录。\n`,
+      filename: `evening-diary-${today}.md`,
+      mimeType: 'text/markdown;charset=utf-8',
+    });
+    return { count: 0, ...result };
   }
 
   const body = sorted
@@ -72,6 +62,16 @@ export function exportEntriesToMarkdown(entries = {}, userName = '') {
         : '';
 
       const diary = item.diary?.trim() ? item.diary.trim() : '*（未填写日记正文）*';
+      const fragmentsBlock =
+        Array.isArray(item.fragments) && item.fragments.length > 0
+          ? `\n### 碎片速记\n\n${item.fragments
+              .filter((f) => f && f.text?.trim())
+              .map((f) => `- \`[${f.time || '--:--'}]\` ${f.text.trim()}`)
+              .join('\n')}\n`
+          : '';
+      const broadcastBlock = item.savedBroadcast?.text?.trim()
+        ? `\n### 当日播报${item.savedBroadcast.personaName ? `（${item.savedBroadcast.personaName}）` : ''}${item.savedBroadcast.model ? ` · ${item.savedBroadcast.model}` : ''}\n\n${item.savedBroadcast.text.trim()}\n`
+        : '';
 
       return [
         `## ${item.date}${weekday ? `（${weekday}）` : ''}`,
@@ -79,6 +79,8 @@ export function exportEntriesToMarkdown(entries = {}, userName = '') {
         meta,
         summary,
         diary,
+        fragmentsBlock,
+        broadcastBlock,
         '',
         '---',
         '',
@@ -86,16 +88,16 @@ export function exportEntriesToMarkdown(entries = {}, userName = '') {
     })
     .join('\n');
 
-  triggerDownload(
-    `${header}\n${body}`,
-    `evening-diary-${today}.md`,
-    'text/markdown;charset=utf-8'
-  );
-  return sorted.length;
+  const result = await writeExportFile({
+    content: `${header}\n${body}`,
+    filename: `evening-diary-${today}.md`,
+    mimeType: 'text/markdown;charset=utf-8',
+  });
+  return { count: sorted.length, ...result };
 }
 
 // 完整 JSON 备份导出（可选是否包含 API Key）
-export function exportFullBackupJson(state, { includeApiKeys = false } = {}) {
+export async function exportFullBackupJson(state, { includeApiKeys = false } = {}) {
   const payload = {
     app: 'evening-diary-broadcast',
     backupVersion: 2,
@@ -107,6 +109,7 @@ export function exportFullBackupJson(state, { includeApiKeys = false } = {}) {
         ...DEFAULT_API_CONFIG,
         ...(state.apiConfig || {}),
         apiKey: includeApiKeys ? state.apiConfig?.apiKey || '' : '',
+        keysByProvider: includeApiKeys ? state.apiConfig?.keysByProvider || {} : {},
       },
       ttsConfig: {
         ...DEFAULT_TTS_CONFIG,
@@ -121,11 +124,11 @@ export function exportFullBackupJson(state, { includeApiKeys = false } = {}) {
     },
   };
 
-  triggerDownload(
-    JSON.stringify(payload, null, 2),
-    `evening-diary-backup-${getTodayKey()}.json`,
-    'application/json;charset=utf-8'
-  );
+  return await writeExportFile({
+    content: JSON.stringify(payload, null, 2),
+    filename: `evening-diary-backup-${getTodayKey()}.json`,
+    mimeType: 'application/json;charset=utf-8',
+  });
 }
 
 // 校验并解析导入的 JSON 备份文件（兼容新版 { data: ... } 和旧版扁平结构）
@@ -148,13 +151,36 @@ export function parseBackupJson(rawText) {
     throw new Error('未在文件中识别到日记、日程、纪念日或风格包数据。');
   }
 
+  const rawApi = source.apiConfig && typeof source.apiConfig === 'object' ? source.apiConfig : {};
+  const inferredProvider =
+    rawApi.provider ||
+    (!rawApi.baseUrl || String(rawApi.baseUrl).includes('api.deepseek.com')
+      ? 'deepseek'
+      : String(rawApi.baseUrl).includes('api.openai.com')
+        ? 'openai'
+        : String(rawApi.baseUrl).includes('siliconflow')
+          ? 'siliconflow'
+          : String(rawApi.baseUrl).includes('bigmodel.cn')
+            ? 'zhipu'
+            : 'custom');
+  const mergedKeysByProvider = {
+    ...(rawApi.keysByProvider && typeof rawApi.keysByProvider === 'object'
+      ? rawApi.keysByProvider
+      : {}),
+  };
+  if (rawApi.apiKey?.trim() && !mergedKeysByProvider[inferredProvider]) {
+    mergedKeysByProvider[inferredProvider] = rawApi.apiKey;
+  }
+
   const defaults = createDefaultState();
   const normalized = {
     ...defaults,
     ...source,
     apiConfig: {
       ...DEFAULT_API_CONFIG,
-      ...(source.apiConfig || {}),
+      ...rawApi,
+      provider: inferredProvider,
+      keysByProvider: mergedKeysByProvider,
     },
     weatherConfig: {
       ...DEFAULT_WEATHER_CONFIG,
@@ -194,6 +220,7 @@ export function parseBackupJson(rawText) {
       ...(source.chargeInviteConfig || {}),
     },
     capsules: Array.isArray(source.capsules) ? source.capsules : [],
+    achievements: normalizeAchievements(source.achievements),
     onboardingCompleted: true,
   };
 
@@ -206,6 +233,10 @@ export function parseBackupJson(rawText) {
     normalized.activePersonaId = BUILTIN_PERSONAS[0].id;
   }
 
+  const unlockedMedalsCount = Object.values(normalized.achievements?.medals || {}).filter(
+    (m) => Boolean(m?.unlockedAt)
+  ).length;
+
   const stats = {
     entries: Object.keys(normalized.entries).length,
     schedules: normalized.schedules.length,
@@ -213,8 +244,11 @@ export function parseBackupJson(rawText) {
     customPersonas: normalized.customPersonas.length,
     broadcasts: normalized.broadcasts.length,
     capsules: normalized.capsules.length,
+    medals: unlockedMedalsCount,
+    checkInDays: normalized.achievements?.checkIns?.totalDays || 0,
     hasApiKeys: Boolean(
       normalized.apiConfig.apiKey?.trim() ||
+        Object.values(normalized.apiConfig.keysByProvider || {}).some((k) => String(k || '').trim()) ||
         normalized.ttsConfig.apiKey?.trim() ||
         normalized.weatherConfig.qweatherApiKey?.trim()
     ),

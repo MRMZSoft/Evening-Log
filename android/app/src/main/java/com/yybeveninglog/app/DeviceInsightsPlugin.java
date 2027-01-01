@@ -1,27 +1,38 @@
 package com.yybeveninglog.app;
 
+import android.app.Activity;
 import android.app.AppOpsManager;
 import android.app.usage.UsageEvents;
 import android.app.usage.UsageStats;
 import android.app.usage.UsageStatsManager;
 import android.content.ComponentName;
+import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.UriPermission;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Process;
+import android.provider.DocumentsContract;
+import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.text.TextUtils;
+import androidx.activity.result.ActivityResult;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import org.json.JSONArray;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -401,12 +412,385 @@ public class DeviceInsightsPlugin extends Plugin {
         call.resolve();
     }
 
+    private static final String BACKUP_PREFS_NAME = "backup_export_prefs";
+    private static final String KEY_BACKUP_TREE_URI = "treeUri";
+    private static final String KEY_BACKUP_DISPLAY_NAME = "displayName";
+
+    private String pendingSaveContent;
+    private String pendingSaveFilename;
+
+    private static volatile String sPendingWidgetAction = null;
+
+    public static void setPendingWidgetAction(String action) {
+        if (!TextUtils.isEmpty(action)) {
+            sPendingWidgetAction = action;
+        }
+    }
+
+    public void dispatchWidgetAction(String action) {
+        if (TextUtils.isEmpty(action)) return;
+        if (hasListeners("widgetAction")) {
+            sPendingWidgetAction = null;
+            JSObject data = new JSObject();
+            data.put("action", action);
+            notifyListeners("widgetAction", data, false);
+        } else {
+            sPendingWidgetAction = action;
+        }
+    }
+
+    @PluginMethod
+    public void updateWidgetData(PluginCall call) {
+        int sanity = call.getInt("sanity", 96);
+        int maxSanity = call.getInt("maxSanity", 135);
+        long sanityUpdatedAt = call.getData().optLong("sanityUpdatedAt", System.currentTimeMillis());
+        int recoverMinutesPerPoint = call.getInt("recoverMinutesPerPoint", 6);
+        boolean checkedInToday = Boolean.TRUE.equals(call.getBoolean("checkedInToday", false));
+        String quote = call.getString("quote", "");
+        String theme = call.getString("theme", "prts");
+
+        WidgetUpdateHelper.saveWidgetData(
+                getContext(),
+                sanity,
+                maxSanity,
+                sanityUpdatedAt,
+                recoverMinutesPerPoint,
+                checkedInToday,
+                quote,
+                theme
+        );
+        JSObject ret = new JSObject();
+        ret.put("ok", true);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void consumePendingWidgetAction(PluginCall call) {
+        String action = sPendingWidgetAction;
+        sPendingWidgetAction = null;
+        JSObject ret = new JSObject();
+        ret.put("action", action != null ? action : JSObject.NULL);
+        call.resolve(ret);
+    }
+
     @PluginMethod
     public void clearNativeData(PluginCall call) {
         Context ctx = getContext();
         MediaTrackListenerService.clearAll(ctx);
         ChargeInviteHelper.clearAll(ctx);
+        clearBackupDirectoryInternal(ctx);
+        WidgetUpdateHelper.clearWidgetData(ctx);
         call.resolve();
+    }
+
+    // ===== 自定义备份导出位置（Android SAF） =====
+
+    private boolean hasPersistedWritePermission(Context ctx, Uri uri) {
+        if (uri == null) return false;
+        try {
+            List<UriPermission> perms = ctx.getContentResolver().getPersistedUriPermissions();
+            for (UriPermission p : perms) {
+                if (uri.equals(p.getUri()) && p.isWritePermission()) {
+                    return true;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
+    }
+
+    private void releasePersistablePermissionQuietly(Context ctx, Uri uri) {
+        if (uri == null) return;
+        try {
+            int flags = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+            ctx.getContentResolver().releasePersistableUriPermission(uri, flags);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void clearBackupDirectoryInternal(Context ctx) {
+        SharedPreferences prefs = ctx.getSharedPreferences(BACKUP_PREFS_NAME, Context.MODE_PRIVATE);
+        String oldUriStr = prefs.getString(KEY_BACKUP_TREE_URI, null);
+        if (!TextUtils.isEmpty(oldUriStr)) {
+            try {
+                releasePersistablePermissionQuietly(ctx, Uri.parse(oldUriStr));
+            } catch (Exception ignored) {
+            }
+        }
+        prefs.edit().clear().apply();
+    }
+
+    private String resolveTreeDisplayName(Context ctx, Uri treeUri) {
+        if (treeUri == null) return "";
+        try {
+            String docId = DocumentsContract.getTreeDocumentId(treeUri);
+            Uri docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId);
+            Cursor cursor = ctx.getContentResolver().query(
+                    docUri,
+                    new String[]{DocumentsContract.Document.COLUMN_DISPLAY_NAME},
+                    null,
+                    null,
+                    null
+            );
+            if (cursor != null) {
+                try {
+                    if (cursor.moveToFirst() && !cursor.isNull(0)) {
+                        String name = cursor.getString(0);
+                        if (!TextUtils.isEmpty(name)) {
+                            // 尝试保留上级路径信息（如 primary:Documents/Backup -> Documents/Backup）
+                            if (!TextUtils.isEmpty(docId) && docId.contains(":")) {
+                                String afterColon = docId.substring(docId.indexOf(':') + 1);
+                                if (!TextUtils.isEmpty(afterColon)) {
+                                    return afterColon;
+                                }
+                            }
+                            return name;
+                        }
+                    }
+                } finally {
+                    cursor.close();
+                }
+            }
+            if (!TextUtils.isEmpty(docId) && docId.contains(":")) {
+                String afterColon = docId.substring(docId.indexOf(':') + 1);
+                if (!TextUtils.isEmpty(afterColon)) return afterColon;
+            }
+        } catch (Exception ignored) {
+        }
+        return "已选文件夹";
+    }
+
+    private String resolveSingleFileDisplayName(Context ctx, Uri fileUri, String fallback) {
+        if (fileUri == null) return fallback;
+        try {
+            Cursor cursor = ctx.getContentResolver().query(
+                    fileUri,
+                    new String[]{OpenableColumns.DISPLAY_NAME},
+                    null,
+                    null,
+                    null
+            );
+            if (cursor != null) {
+                try {
+                    if (cursor.moveToFirst() && !cursor.isNull(0)) {
+                        String name = cursor.getString(0);
+                        if (!TextUtils.isEmpty(name)) return name;
+                    }
+                } finally {
+                    cursor.close();
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return fallback;
+    }
+
+    private boolean writeUtf8ToUri(ContentResolver resolver, Uri targetUri, String content) {
+        if (targetUri == null) return false;
+        try (OutputStream out = resolver.openOutputStream(targetUri, "wt")) {
+            if (out == null) return false;
+            out.write((content == null ? "" : content).getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    @PluginMethod
+    public void getBackupDirectory(PluginCall call) {
+        Context ctx = getContext();
+        SharedPreferences prefs = ctx.getSharedPreferences(BACKUP_PREFS_NAME, Context.MODE_PRIVATE);
+        String uriStr = prefs.getString(KEY_BACKUP_TREE_URI, null);
+        String displayName = prefs.getString(KEY_BACKUP_DISPLAY_NAME, null);
+
+        JSObject ret = new JSObject();
+        if (!TextUtils.isEmpty(uriStr)) {
+            Uri uri = Uri.parse(uriStr);
+            if (hasPersistedWritePermission(ctx, uri)) {
+                ret.put("uri", uriStr);
+                ret.put("displayName", TextUtils.isEmpty(displayName) ? resolveTreeDisplayName(ctx, uri) : displayName);
+                call.resolve(ret);
+                return;
+            }
+            // 权限已被系统撤销，清理失效记录
+            prefs.edit().clear().apply();
+        }
+        ret.put("uri", JSObject.NULL);
+        ret.put("displayName", JSObject.NULL);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void pickBackupDirectory(PluginCall call) {
+        try {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+            intent.addFlags(
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                            | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                            | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                            | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+            );
+            startActivityForResult(call, intent, "onPickBackupDirectoryResult");
+        } catch (Exception e) {
+            call.reject("无法打开文件夹选择器：" + e.getMessage());
+        }
+    }
+
+    @ActivityCallback
+    private void onPickBackupDirectoryResult(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        JSObject ret = new JSObject();
+        if (result == null || result.getResultCode() != Activity.RESULT_OK || result.getData() == null) {
+            ret.put("cancelled", true);
+            call.resolve(ret);
+            return;
+        }
+        Uri treeUri = result.getData().getData();
+        if (treeUri == null) {
+            ret.put("cancelled", true);
+            call.resolve(ret);
+            return;
+        }
+
+        Context ctx = getContext();
+        try {
+            int takeFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+            ctx.getContentResolver().takePersistableUriPermission(treeUri, takeFlags);
+        } catch (SecurityException e) {
+            call.reject("无法获取该文件夹的永久写入权限，请选择其他目录。");
+            return;
+        }
+
+        SharedPreferences prefs = ctx.getSharedPreferences(BACKUP_PREFS_NAME, Context.MODE_PRIVATE);
+        String oldUriStr = prefs.getString(KEY_BACKUP_TREE_URI, null);
+        if (!TextUtils.isEmpty(oldUriStr) && !oldUriStr.equals(treeUri.toString())) {
+            try {
+                releasePersistablePermissionQuietly(ctx, Uri.parse(oldUriStr));
+            } catch (Exception ignored) {
+            }
+        }
+
+        String displayName = resolveTreeDisplayName(ctx, treeUri);
+        prefs.edit()
+                .putString(KEY_BACKUP_TREE_URI, treeUri.toString())
+                .putString(KEY_BACKUP_DISPLAY_NAME, displayName)
+                .apply();
+
+        ret.put("cancelled", false);
+        ret.put("uri", treeUri.toString());
+        ret.put("displayName", displayName);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void clearBackupDirectory(PluginCall call) {
+        clearBackupDirectoryInternal(getContext());
+        JSObject ret = new JSObject();
+        ret.put("cleared", true);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void saveBackupFile(PluginCall call) {
+        String filename = call.getString("filename", "evening-diary-backup.json");
+        String content = call.getString("content", "");
+        String mimeType = call.getString("mimeType", "application/json");
+        boolean useCreateDialog = Boolean.TRUE.equals(call.getBoolean("useCreateDialog", false));
+
+        if (!TextUtils.isEmpty(mimeType) && mimeType.contains(";")) {
+            mimeType = mimeType.substring(0, mimeType.indexOf(';')).trim();
+        }
+        if (TextUtils.isEmpty(mimeType)) {
+            mimeType = "application/octet-stream";
+        }
+
+        Context ctx = getContext();
+        if (!useCreateDialog) {
+            SharedPreferences prefs = ctx.getSharedPreferences(BACKUP_PREFS_NAME, Context.MODE_PRIVATE);
+            String uriStr = prefs.getString(KEY_BACKUP_TREE_URI, null);
+            String displayName = prefs.getString(KEY_BACKUP_DISPLAY_NAME, null);
+            if (!TextUtils.isEmpty(uriStr)) {
+                Uri treeUri = Uri.parse(uriStr);
+                if (hasPersistedWritePermission(ctx, treeUri)) {
+                    try {
+                        String treeDocId = DocumentsContract.getTreeDocumentId(treeUri);
+                        Uri parentDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocId);
+                        Uri createdUri = DocumentsContract.createDocument(
+                                ctx.getContentResolver(),
+                                parentDocUri,
+                                mimeType,
+                                filename
+                        );
+                        if (createdUri != null && writeUtf8ToUri(ctx.getContentResolver(), createdUri, content)) {
+                            String actualName = resolveSingleFileDisplayName(ctx, createdUri, filename);
+                            JSObject ret = new JSObject();
+                            ret.put("saved", true);
+                            ret.put("method", "android-saf");
+                            ret.put("uri", createdUri.toString());
+                            ret.put("filename", actualName);
+                            ret.put("locationLabel", TextUtils.isEmpty(displayName) ? resolveTreeDisplayName(ctx, treeUri) : displayName);
+                            call.resolve(ret);
+                            return;
+                        }
+                    } catch (Exception ignored) {
+                        // 目录被删除或写入受限，降级到系统“另存为”选择器
+                    }
+                } else {
+                    prefs.edit().clear().apply();
+                }
+            }
+        }
+
+        // 未配置自定义目录，或目录不可写时：弹出系统保存文件对话框
+        pendingSaveContent = content;
+        pendingSaveFilename = filename;
+        try {
+            Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType(mimeType);
+            intent.putExtra(Intent.EXTRA_TITLE, filename);
+            startActivityForResult(call, intent, "onSaveBackupFileResult");
+        } catch (Exception e) {
+            pendingSaveContent = null;
+            pendingSaveFilename = null;
+            call.reject("无法打开系统保存对话框：" + e.getMessage());
+        }
+    }
+
+    @ActivityCallback
+    private void onSaveBackupFileResult(PluginCall call, ActivityResult result) {
+        String content = pendingSaveContent;
+        String fallbackName = pendingSaveFilename != null ? pendingSaveFilename : "evening-diary-backup.json";
+        pendingSaveContent = null;
+        pendingSaveFilename = null;
+
+        if (call == null) return;
+        JSObject ret = new JSObject();
+        if (result == null || result.getResultCode() != Activity.RESULT_OK || result.getData() == null) {
+            ret.put("saved", false);
+            ret.put("cancelled", true);
+            call.resolve(ret);
+            return;
+        }
+        Uri targetUri = result.getData().getData();
+        if (targetUri == null) {
+            ret.put("saved", false);
+            ret.put("cancelled", true);
+            call.resolve(ret);
+            return;
+        }
+        Context ctx = getContext();
+        if (writeUtf8ToUri(ctx.getContentResolver(), targetUri, content)) {
+            ret.put("saved", true);
+            ret.put("method", "android-picker");
+            ret.put("uri", targetUri.toString());
+            ret.put("filename", resolveSingleFileDisplayName(ctx, targetUri, fallbackName));
+            ret.put("locationLabel", "所选位置");
+            call.resolve(ret);
+        } else {
+            call.reject("写入文件失败，请重试或更换保存位置。");
+        }
     }
 
     /** 由 MainActivity 的 OnBackPressedCallback 调用，把系统返回键派发给前端返回栈。 */
@@ -426,7 +810,7 @@ public class DeviceInsightsPlugin extends Plugin {
         }
     }
 
-    /** 点击充电邀请通知时：把目标页面通知给前端。冷启动时事件会被保留，直到前端注册监听。 */
+    /** 点击充电邀请通知或桌面小组件按钮时：把目标页面/动作通知给前端（兼容冷启动与热启动）。 */
     @Override
     protected void handleOnNewIntent(Intent intent) {
         super.handleOnNewIntent(intent);
@@ -437,6 +821,11 @@ public class DeviceInsightsPlugin extends Plugin {
             JSObject data = new JSObject();
             data.put("openTab", tab);
             notifyListeners("openTab", data, true);
+        }
+        String widgetAction = intent.getStringExtra(WidgetUpdateHelper.EXTRA_WIDGET_ACTION);
+        if (widgetAction != null && !widgetAction.isEmpty()) {
+            intent.removeExtra(WidgetUpdateHelper.EXTRA_WIDGET_ACTION);
+            dispatchWidgetAction(widgetAction);
         }
     }
 

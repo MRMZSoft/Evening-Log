@@ -93,15 +93,18 @@ export function getNextLunarYearForMonthDay(month, day, baseDate = new Date()) {
 }
 
 // 获取当天及未来 lookaheadDays 天内的公历节日、农历节日、二十四节气及自定义纪念日
+// 可单独指定 anniversaryLookaheadDays（如播报时提前 7 天感知个人纪念日）
 export function getUpcomingCalendarEvents(
   baseDate = new Date(),
   anniversaries = [],
-  lookaheadDays = 3
+  lookaheadDays = 3,
+  anniversaryLookaheadDays = lookaheadDays
 ) {
   const results = [];
   const seen = new Set();
+  const maxOffset = Math.max(lookaheadDays, anniversaryLookaheadDays);
 
-  for (let offset = 0; offset <= lookaheadDays; offset += 1) {
+  for (let offset = 0; offset <= maxOffset; offset += 1) {
     const dt = addDaysToDate(baseDate, offset);
     const dateKey = formatDateKeyFromDate(dt);
     let solar;
@@ -113,39 +116,55 @@ export function getUpcomingCalendarEvents(
       continue;
     }
 
-    const push = (name, kind) => {
+    const push = (name, kind, extra = {}) => {
       const clean = String(name || '').trim();
       if (!clean) return;
-      const key = `${dateKey}_${clean}`;
+      const key = `${dateKey}_${kind === 'anniversary' ? 'ann_' : ''}${clean}`;
       if (seen.has(key)) return;
       seen.add(key);
       results.push({
         id: key,
         name: clean,
-        kind, // 'solar_term' | 'lunar_festival' | 'solar_festival' | 'anniversary'
+        kind, // 'anniversary' | 'solar_term' | 'lunar_festival' | 'solar_festival'
         offsetDays: offset,
         dateKey,
+        ...extra,
       });
     };
 
-    // 二十四节气
-    const jieQi = lunar.getJieQi?.();
-    if (jieQi) push(jieQi, 'solar_term');
+    // 用户自定义纪念日优先级最高，放在当日最前，避免被同日节气/公历节日淹没
+    if (offset <= anniversaryLookaheadDays) {
+      (anniversaries || []).forEach((ann) => {
+        if (matchesAnniversaryOnDate(ann, dt, lunar)) {
+          let yearsElapsed = null;
+          if (ann.calendarType !== 'lunar' && ann.repeatYearly !== false && ann.date) {
+            const startYear = Number(String(ann.date).split('-')[0]);
+            if (startYear > 1900 && dt.getFullYear() > startYear) {
+              yearsElapsed = dt.getFullYear() - startYear;
+            }
+          }
+          push(ann.name, 'anniversary', {
+            calendarType: ann.calendarType === 'lunar' ? 'lunar' : 'solar',
+            repeatYearly: ann.repeatYearly !== false,
+            yearsElapsed,
+          });
+        }
+      });
+    }
 
-    // 农历传统节日
-    const lunarFestivals = lunar.getFestivals?.() || [];
-    lunarFestivals.forEach((f) => push(f, 'lunar_festival'));
+    if (offset <= lookaheadDays) {
+      // 二十四节气
+      const jieQi = lunar.getJieQi?.();
+      if (jieQi) push(jieQi, 'solar_term');
 
-    // 公历节日
-    const solarFestivals = solar.getFestivals?.() || [];
-    solarFestivals.forEach((f) => push(f, 'solar_festival'));
+      // 农历传统节日
+      const lunarFestivals = lunar.getFestivals?.() || [];
+      lunarFestivals.forEach((f) => push(f, 'lunar_festival'));
 
-    // 自定义纪念日
-    (anniversaries || []).forEach((ann) => {
-      if (matchesAnniversaryOnDate(ann, dt, lunar)) {
-        push(ann.name, 'anniversary');
-      }
-    });
+      // 公历节日
+      const solarFestivals = solar.getFestivals?.() || [];
+      solarFestivals.forEach((f) => push(f, 'solar_festival'));
+    }
   }
 
   return results;
@@ -231,7 +250,7 @@ export function formatCalendarForPrompt(events = []) {
     solar_term: '节气',
     lunar_festival: '传统节日',
     solar_festival: '节日',
-    anniversary: '自定义纪念日',
+    anniversary: '用户自定义纪念日',
   };
   return events
     .map((e) => {
@@ -243,7 +262,8 @@ export function formatCalendarForPrompt(events = []) {
             : e.offsetDays === 2
               ? '后天'
               : `${e.offsetDays}天后`;
-      return `- ${when}（${e.dateKey}）：${e.name} [${kindMap[e.kind] || '节点'}]`;
+      const yearsPart = e.yearsElapsed > 0 ? `（第 ${e.yearsElapsed} 周年）` : '';
+      return `- ${when}（${e.dateKey}）：${e.name}${yearsPart} [${kindMap[e.kind] || '节点'}]`;
     })
     .join('\n');
 }

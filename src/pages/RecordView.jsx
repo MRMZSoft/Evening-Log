@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { TodayTasksPrompt } from '@/components/features/TodayTasksPrompt';
 import { DailyQuoteCard } from '@/components/features/DailyQuoteCard';
+import { FragmentNotesCard } from '@/components/features/FragmentNotesCard';
 import { Collapsible } from '@/components/ui/Collapsible';
 import { formatMinutesCompact, formatMinutesDisplay } from '@/services/deviceInsights';
 import { hapticSliderTick } from '@/utils/haptics';
@@ -48,9 +49,15 @@ export function RecordView({
   deviceInsights,
   dueCapsules = [],
   capsuleCount = 0,
+  achievements,
   zeroInputLoading = false,
   onZeroInputBriefing,
   onOpenCapsules,
+  onManualCheckIn,
+  onFragmentsChange,
+  onQuoteChange,
+  quickNoteFocusSignal = 0,
+  onConsumedQuickNoteFocus,
   onUpdateEntry,
   onSaveEntry,
   onAddBodyTag,
@@ -155,7 +162,32 @@ export function RecordView({
             )}
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
+            {/* Compact Low-Anxiety Check-In Pill */}
+            {(() => {
+              const checkIns = achievements?.checkIns || { dates: [], totalDays: 0 };
+              const done = checkIns.dates?.includes(todayStr);
+              return (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!done) onManualCheckIn?.();
+                  }}
+                  disabled={done}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[0.625rem] transition-colors ${
+                    done
+                      ? 'bg-ok/12 text-ok'
+                      : 'bg-accent-soft text-accent hover:opacity-85'
+                  }`}
+                  title={done ? `今日已报到 · 累计 ${checkIns.totalDays} 天` : '点击完成今日报到'}
+                >
+                  {done ? <Check className="h-3 w-3" /> : <Sparkles className="h-3 w-3" />}
+                  <span className="metric-num">
+                    {done ? `已报到 ${checkIns.totalDays}d` : '今日报到'}
+                  </span>
+                </button>
+              );
+            })()}
             {/* Voice Time Capsule compact trigger */}
             <button
               type="button"
@@ -224,6 +256,7 @@ export function RecordView({
             quoteMode={quoteConfig?.mode || 'auto'}
             customQuotes={quoteConfig?.customQuotes || []}
             todayKey={todayStr}
+            onQuoteChange={onQuoteChange}
           />
         </div>
       </section>
@@ -669,6 +702,19 @@ export function RecordView({
             onGoSchedule={onGoSchedule}
           />
         </div>
+
+        {/* 4. Timestamped Fragment Notes (Flash Log) */}
+        <FragmentNotesCard
+          theme={theme}
+          fragments={entry.fragments || []}
+          focusSignal={quickNoteFocusSignal}
+          onConsumedFocus={onConsumedQuickNoteFocus}
+          onChangeFragments={(nextFragments) => {
+            const prevLen = Array.isArray(entry.fragments) ? entry.fragments.length : 0;
+            onUpdateEntry({ fragments: nextFragments });
+            onFragmentsChange?.(nextFragments, { added: nextFragments.length > prevLen });
+          }}
+        />
       </div>
     </div>
   );

@@ -10,6 +10,7 @@ import {
   Database,
   Hourglass,
   Loader2,
+  Lock,
   Music,
   Pause,
   Play,
@@ -24,6 +25,8 @@ import {
   VolumeX,
   Waves,
 } from 'lucide-react';
+import { UNLOCKABLE_BGMS } from '@/data/medals';
+import { isBgmUnlocked } from '@/utils/achievementEngine';
 import {
   extractMemoryWithApi,
   generateBroadcastWithApi,
@@ -104,10 +107,12 @@ export function BroadcastView({
   stopAudioSignal = 0,
   flipToMuteEnabled = true,
   easterEggUnlocked = false,
+  achievements,
   broadcasts,
   ttsRate,
   ttsVoiceURI,
   onVoiceActiveChange,
+  onBroadcastListened,
   onChangeTtsRate,
   onChangeTtsVoiceURI,
   onChangeWeatherCache,
@@ -127,7 +132,11 @@ export function BroadcastView({
   const cloudTtsReady =
     ttsConfig?.engine === 'cloud' && Boolean(ttsConfig?.apiKey?.trim());
 
-  const speech = useSpeech({ rate: ttsRate, voiceURI: ttsVoiceURI });
+  const speech = useSpeech({
+    rate: ttsRate,
+    voiceURI: ttsVoiceURI,
+    onComplete: onBroadcastListened,
+  });
 
   // Sync voice speaking state up to App for ambient audio ducking
   useEffect(() => {
@@ -161,7 +170,7 @@ export function BroadcastView({
   );
 
   const calendarEvents = useMemo(
-    () => getUpcomingCalendarEvents(new Date(), anniversaries, 3),
+    () => getUpcomingCalendarEvents(new Date(), anniversaries, 3, 7),
     [entry.date, anniversaries]
   );
 
@@ -180,6 +189,7 @@ export function BroadcastView({
       entry.sleepHours || '',
       (entry.bodyTags || []).join(','),
       (entry.diary || '').trim(),
+      (entry.fragments || []).map((f) => `${f.time}:${f.text}`).join('|'),
       entry.dailySong?.title || '',
       entry.dailySong?.artist || '',
       weatherConfig?.cached?.cityName || '',
@@ -196,6 +206,7 @@ export function BroadcastView({
     entry.sleepHours,
     entry.bodyTags,
     entry.diary,
+    entry.fragments,
     entry.dailySong?.title,
     entry.dailySong?.artist,
     activePersona?.id,
@@ -330,7 +341,7 @@ export function BroadcastView({
 
       const updatedAllEntries = { ...allEntries, [enriched.date]: enriched };
       const memory = buildMemoryContext(enriched, updatedAllEntries);
-      const latestCalendar = getUpcomingCalendarEvents(new Date(), anniversaries, 3);
+      const latestCalendar = getUpcomingCalendarEvents(new Date(), anniversaries, 3, 7);
       const latestSchedule = buildScheduleContext(new Date(), schedules);
 
       // Fetch latest native device usage stats & songs on Android before composing broadcast
@@ -376,6 +387,7 @@ export function BroadcastView({
           createdAt: new Date().toISOString(),
           personaId: activePersona.id,
           personaName: activePersona.name,
+          model: 'local-mock',
           source: 'mock',
           text,
           contextKey: currentContextKey,
@@ -414,6 +426,7 @@ export function BroadcastView({
         createdAt: new Date().toISOString(),
         personaId: activePersona.id,
         personaName: activePersona.name,
+        model: apiConfig?.model?.trim() || 'deepseek-flash',
         source: 'api',
         text,
         contextKey: currentContextKey,
@@ -560,14 +573,24 @@ export function BroadcastView({
     onStop: activeBroadcast ? speech.stop : null,
   });
 
-  const currentAmbientLabel =
-    (ambientConfig?.type || 'rain') === EASTER_EGG_AMBIENT.id
-      ? EASTER_EGG_AMBIENT.label
-      : AMBIENT_OPTIONS.find((o) => o.id === (ambientConfig?.type || 'rain'))?.label || '雨声';
+  const currentAmbientLabel = (() => {
+    const t = ambientConfig?.type || 'rain';
+    if (t === EASTER_EGG_AMBIENT.id) return EASTER_EGG_AMBIENT.label;
+    const unlockable = UNLOCKABLE_BGMS.find((b) => b.id === t);
+    if (unlockable) return isPrts ? unlockable.title : unlockable.minimalTitle || unlockable.title;
+    return AMBIENT_OPTIONS.find((o) => o.id === t)?.label || '雨声';
+  })();
 
+  const nearestAnniversary = calendarEvents.find((e) => e.kind === 'anniversary') || null;
   const contextSummaryParts = [
     `${statusLabel} ${entry.statusValue}/${max}`,
     weather ? `${weather.cityName} ${weather.currentTemp}℃` : null,
+    nearestAnniversary
+      ? nearestAnniversary.offsetDays === 0
+        ? `今日纪念日 ${nearestAnniversary.name}`
+        : `${nearestAnniversary.offsetDays}天后 ${nearestAnniversary.name}`
+      : null,
+    entry.fragments?.length > 0 ? `碎片 ${entry.fragments.length}条` : null,
     memoryContext.recent7.length > 0 ? `记忆 ${memoryContext.recent7.length}条` : null,
     scheduleContext.tomorrowUncompleted.length > 0
       ? `明日 ${scheduleContext.tomorrowUncompleted.length}项`
@@ -1110,6 +1133,70 @@ export function BroadcastView({
                 <span className="meta-label text-[0.5625rem] text-accent">SPECIAL</span>
               </button>
             )}
+
+            {/* Unlockable Medal BGMs / Soundscapes */}
+            <div className="space-y-1.5 border-t border-line-subtle pt-2.5">
+              <div className="meta-label text-[0.5625rem] text-ink-muted">
+                {isPrts ? 'UNLOCKABLE SOUNDSCAPES // 蚀刻章声景' : '解锁专属声景'}
+              </div>
+              {UNLOCKABLE_BGMS.map((bgm) => {
+                const unlocked = isBgmUnlocked(bgm.id, achievements, easterEggUnlocked);
+                const active = (ambientConfig?.type || 'rain') === bgm.id;
+                const label = isPrts ? bgm.title : bgm.minimalTitle || bgm.title;
+                const prog = bgm.progressText(achievements?.stats || {});
+
+                if (unlocked) {
+                  return (
+                    <button
+                      key={bgm.id}
+                      type="button"
+                      onClick={() => {
+                        ambient?.ensureContext?.();
+                        onChangeAmbientConfig({ type: bgm.id, enabled: true });
+                      }}
+                      className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs transition-colors ${
+                        active && ambientOn
+                          ? 'bg-accent-soft font-medium text-accent ring-1 ring-accent/45'
+                          : active
+                            ? 'bg-card-elevated text-ink ring-1 ring-line-subtle'
+                            : 'bg-bg/40 text-ink-secondary hover:text-ink'
+                      }`}
+                    >
+                      <span className="inline-flex min-w-0 items-center gap-2">
+                        <Music className="h-3.5 w-3.5 shrink-0" style={{ color: isPrts ? bgm.accent : undefined }} />
+                        <span className="truncate">{label}</span>
+                      </span>
+                      <span className="meta-label shrink-0 text-[0.5625rem] text-accent">
+                        {active && ambientOn ? 'PLAYING' : 'BGM'}
+                      </span>
+                    </button>
+                  );
+                }
+
+                return (
+                  <div
+                    key={bgm.id}
+                    className="flex items-center justify-between gap-2 rounded-xl bg-bg/30 px-3 py-2 opacity-55"
+                    title={bgm.unlockHint}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-[0.6875rem] text-ink-muted">
+                        <Lock className="h-3 w-3 shrink-0" />
+                        <span className="truncate">
+                          {bgm.hiddenHint ? 'ENCRYPTED // ???' : label}
+                        </span>
+                      </div>
+                      <div className="truncate pl-4 text-[0.5625rem] text-ink-muted">
+                        {bgm.unlockHint}
+                      </div>
+                    </div>
+                    <span className="metric-num shrink-0 text-[0.5625rem] text-ink-muted">
+                      {prog}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
 
             <div className="space-y-2">
               <div className="flex items-center gap-3">

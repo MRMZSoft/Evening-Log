@@ -17,6 +17,9 @@
 -keep class com.yybeveninglog.app.MediaTrackListenerService { *; }
 -keep class com.yybeveninglog.app.ChargeInviteHelper { *; }
 -keep class com.yybeveninglog.app.VoiceCapsuleWebChromeClient { *; }
+-keep class com.yybeveninglog.app.WidgetUpdateHelper { *; }
+-keep class com.yybeveninglog.app.Widget2x2Provider { *; }
+-keep class com.yybeveninglog.app.Widget4x2Provider { *; }
 
 # Uncomment this to preserve the line number information for
 # debugging stack traces.

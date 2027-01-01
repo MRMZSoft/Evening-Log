@@ -9,6 +9,7 @@ import {
   APP_REPO_URL,
   APP_VERSION,
 } from '@/constants/appInfo';
+import { hapticTap } from '@/utils/haptics';
 import rhodesBgmUrl from '@/assets/audio/rhodes-easter-egg.mp3';
 
 export function AboutDrawer({
@@ -18,11 +19,35 @@ export function AboutDrawer({
   easterEggUnlocked,
   onUnlockEasterEgg,
   onPauseAmbientForAbout,
+  onOpenMedalDevLab,
 }) {
   const isPrts = theme === 'prts';
   const [aboutPlaying, setAboutPlaying] = useState(false);
   const [unlockToast, setUnlockToast] = useState(false);
+  const [devTapRemain, setDevTapRemain] = useState(0);
   const aboutAudioRef = useRef(null);
+  const devTapRef = useRef({ count: 0, lastAt: 0 });
+
+  const handleVersionSecretTap = () => {
+    const now = Date.now();
+    const nextCount = now - devTapRef.current.lastAt > 2500 ? 1 : devTapRef.current.count + 1;
+    devTapRef.current = { count: nextCount, lastAt: now };
+
+    if (nextCount >= 7) {
+      devTapRef.current = { count: 0, lastAt: 0 };
+      setDevTapRemain(0);
+      hapticTap();
+      stopAboutAudio();
+      onOpenMedalDevLab?.();
+      return;
+    }
+
+    if (nextCount >= 3) {
+      setDevTapRemain(7 - nextCount);
+    } else {
+      setDevTapRemain(0);
+    }
+  };
 
   const stopAboutAudio = () => {
     if (aboutAudioRef.current) {
@@ -36,6 +61,8 @@ export function AboutDrawer({
     if (!open) {
       stopAboutAudio();
       setUnlockToast(false);
+      setDevTapRemain(0);
+      devTapRef.current = { count: 0, lastAt: 0 };
     }
   }, [open]);
 
@@ -96,7 +123,18 @@ export function AboutDrawer({
             </div>
           )}
           <div className="text-sm font-semibold text-ink">{APP_DISPLAY_NAME}</div>
-          <div className="metric-num text-[0.6875rem] text-accent">v{APP_VERSION} · MIT License</div>
+          <button
+            type="button"
+            onClick={handleVersionSecretTap}
+            className="metric-num cursor-default select-none text-[0.6875rem] text-accent"
+          >
+            v{APP_VERSION} · MIT License
+          </button>
+          {devTapRemain > 0 && (
+            <div className="metric-num text-[0.625rem] text-ink-muted">
+              再连续点击 {devTapRemain} 次进入开发者测试台
+            </div>
+          )}
           <p className="leading-relaxed text-ink-secondary">
             原作者 {APP_AUTHOR_NAME} · 现由 {APP_ORG_NAME} 持续维护
           </p>

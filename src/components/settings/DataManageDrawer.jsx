@@ -1,11 +1,17 @@
-import React, { useRef, useState } from 'react';
-import { Download, FileText, RotateCcw, Trash2, Upload } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Download, FileText, FolderOpen, RotateCcw, Trash2, Upload, X } from 'lucide-react';
 import { SideDrawer } from '@/components/ui/SideDrawer';
 import {
   exportEntriesToMarkdown,
   exportFullBackupJson,
   parseBackupJson,
 } from '@/utils/exportData';
+import {
+  clearExportLocation,
+  getExportLocationCapabilities,
+  getSavedExportLocation,
+  pickExportLocation,
+} from '@/utils/exportLocation';
 
 export function DataManageDrawer({
   open,
@@ -21,22 +27,96 @@ export function DataManageDrawer({
   const [dataFeedback, setDataFeedback] = useState(null);
   const [restorePreview, setRestorePreview] = useState(null);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [exportLoc, setExportLoc] = useState({ configured: false, displayName: '', mode: 'download' });
+  const [exportBusy, setExportBusy] = useState(false);
   const backupFileInputRef = useRef(null);
+  const exportCaps = getExportLocationCapabilities();
 
-  const handleExportMarkdown = () => {
-    const count = exportEntriesToMarkdown(state.entries, state.userName);
+  useEffect(() => {
+    if (!open) return;
+    getSavedExportLocation().then(setExportLoc).catch(() => {});
+  }, [open]);
+
+  const handlePickExportLocation = async () => {
+    setDataFeedback(null);
+    try {
+      const res = await pickExportLocation();
+      if (res?.cancelled) return;
+      if (res?.configured) {
+        setExportLoc({
+          configured: true,
+          displayName: res.displayName,
+          mode: res.mode,
+        });
+        setDataFeedback({
+          type: 'ok',
+          msg: `导出位置已设为「${res.displayName}」`,
+        });
+      }
+    } catch (err) {
+      setDataFeedback({
+        type: 'err',
+        msg: `设置导出位置失败：${err?.message || '请重试'}`,
+      });
+    }
+  };
+
+  const handleClearExportLocation = async () => {
+    setDataFeedback(null);
+    const next = await clearExportLocation();
+    setExportLoc(next);
     setDataFeedback({
       type: 'ok',
-      msg: count > 0 ? `已导出 ${count} 篇日记 (.md)` : '暂无日记，已生成空模板',
+      msg: exportCaps.mode === 'android-saf'
+        ? '已清除固定目录，导出时将弹出系统保存位置选择'
+        : '已恢复浏览器默认下载位置',
     });
   };
 
-  const handleExportJsonBackup = () => {
-    exportFullBackupJson(state, { includeApiKeys: includeKeysInBackup });
-    setDataFeedback({
-      type: 'ok',
-      msg: includeKeysInBackup ? '已导出完整备份（含 API Key）' : '已导出完整备份（已脱敏 Key）',
-    });
+  const handleExportMarkdown = async () => {
+    if (exportBusy) return;
+    setExportBusy(true);
+    setDataFeedback(null);
+    try {
+      const res = await exportEntriesToMarkdown(state.entries, state.userName);
+      if (res?.cancelled) return;
+      const where = res?.locationLabel ? ` → ${res.locationLabel}` : '';
+      setDataFeedback({
+        type: 'ok',
+        msg: res.count > 0
+          ? `已导出 ${res.count} 篇日记 (.md)${where}`
+          : `暂无日记，已生成空模板${where}`,
+      });
+    } catch (err) {
+      setDataFeedback({
+        type: 'err',
+        msg: `导出失败：${err?.message || '请重试'}`,
+      });
+    } finally {
+      setExportBusy(false);
+    }
+  };
+
+  const handleExportJsonBackup = async () => {
+    if (exportBusy) return;
+    setExportBusy(true);
+    setDataFeedback(null);
+    try {
+      const res = await exportFullBackupJson(state, { includeApiKeys: includeKeysInBackup });
+      if (res?.cancelled) return;
+      const where = res?.locationLabel ? ` → ${res.locationLabel}` : '';
+      setDataFeedback({
+        type: 'ok',
+        msg: `${includeKeysInBackup ? '已导出完整备份（含 API Key）' : '已导出完整备份（已脱敏 Key）'}${where}`,
+      });
+    } catch (err) {
+      setDataFeedback({
+        type: 'err',
+        msg: `导出失败：${err?.message || '请重试'}`,
+      });
+    } finally {
+      setExportBusy(false);
+    }
   };
 
   const handlePickBackupFile = async (e) => {
@@ -76,10 +156,52 @@ export function DataManageDrawer({
         subtitle={isPrts ? 'DATA' : undefined}
       >
         <div className="space-y-3 text-xs">
+          {/* Custom Export Location */}
+          <div className="space-y-2 rounded-xl bg-card-elevated/45 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex min-w-0 items-center gap-1.5 text-ink-secondary">
+                <FolderOpen className="h-3.5 w-3.5 shrink-0 text-accent" />
+                <span className="truncate font-medium text-ink">导出位置</span>
+              </span>
+              {exportCaps.canPickFolder && (
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handlePickExportLocation}
+                    className="rounded-lg bg-accent-soft px-2.5 py-1 text-[0.6875rem] font-medium text-accent transition-opacity hover:opacity-85"
+                  >
+                    {exportLoc.configured ? '更改' : '选择文件夹'}
+                  </button>
+                  {exportLoc.configured && (
+                    <button
+                      type="button"
+                      onClick={handleClearExportLocation}
+                      className="rounded-lg bg-card p-1 text-ink-muted hover:text-ink"
+                      title="恢复默认位置"
+                      aria-label="恢复默认位置"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+            <div className="metric-num truncate rounded-lg bg-bg/50 px-2.5 py-1.5 text-[0.6875rem] text-ink-secondary">
+              {exportLoc.configured
+                ? exportLoc.displayName
+                : exportCaps.mode === 'android-saf'
+                  ? '未设置（导出时弹出系统位置选择）'
+                  : exportCaps.mode === 'web-fs'
+                    ? '浏览器默认下载目录'
+                    : '当前浏览器不支持自定义目录，使用默认下载'}
+            </div>
+          </div>
+
           <button
             type="button"
             onClick={handleExportMarkdown}
-            className="theme-btn-ghost flex w-full items-center justify-between px-3.5 py-2.5 text-xs"
+            disabled={exportBusy}
+            className="theme-btn-ghost flex w-full items-center justify-between px-3.5 py-2.5 text-xs disabled:opacity-50"
           >
             <span className="inline-flex items-center gap-2">
               <FileText className="h-3.5 w-3.5 text-accent" />
@@ -93,7 +215,8 @@ export function DataManageDrawer({
               <button
                 type="button"
                 onClick={handleExportJsonBackup}
-                className="theme-btn-ghost flex items-center justify-center gap-1.5 bg-card py-2 text-xs"
+                disabled={exportBusy}
+                className="theme-btn-ghost flex items-center justify-center gap-1.5 bg-card py-2 text-xs disabled:opacity-50"
               >
                 <Download className="h-3.5 w-3.5 text-accent" />
                 导出备份
@@ -198,6 +321,14 @@ export function DataManageDrawer({
                 <div className="flex justify-between">
                   <span className="text-ink-muted">时光胶囊</span>
                   <span className="metric-num text-ink">{restorePreview.stats.capsules} 个</span>
+                </div>
+              )}
+              {(restorePreview.stats.medals > 0 || restorePreview.stats.checkInDays > 0) && (
+                <div className="flex justify-between">
+                  <span className="text-ink-muted">签到 / 蚀刻章</span>
+                  <span className="metric-num text-ink">
+                    {restorePreview.stats.checkInDays || 0} 天 · {restorePreview.stats.medals || 0}/12 枚
+                  </span>
                 </div>
               )}
               <div className="flex justify-between border-t border-line-subtle pt-2">

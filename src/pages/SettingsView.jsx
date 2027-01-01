@@ -106,6 +106,7 @@ export function SettingsView({
   onOpenAnniversaries,
   onUnlockEasterEgg,
   onPauseAmbientForAbout,
+  onOpenMedalDevLab,
   onRestartOnboarding,
   onResetAll,
 }) {
@@ -149,11 +150,12 @@ export function SettingsView({
       buildMorningNotificationContent({
         weather: state.weatherConfig?.cached || null,
         schedules: state.schedules || [],
+        anniversaries: state.anniversaries || [],
         theme: state.theme,
         persona: activePersona,
         userName: state.userName,
       }),
-    [state.weatherConfig?.cached, state.schedules, state.theme, activePersona, state.userName]
+    [state.weatherConfig?.cached, state.schedules, state.anniversaries, state.theme, activePersona, state.userName]
   );
 
   const handleToggleMorningPush = async () => {
@@ -207,6 +209,7 @@ export function SettingsView({
     const res = await sendTestMorningNotification({
       weather: state.weatherConfig?.cached || null,
       schedules: state.schedules || [],
+      anniversaries: state.anniversaries || [],
       theme: state.theme,
       persona: activePersona,
       userName: state.userName,
@@ -1068,6 +1071,10 @@ export function SettingsView({
         easterEggUnlocked={state.easterEggUnlocked}
         onUnlockEasterEgg={onUnlockEasterEgg}
         onPauseAmbientForAbout={onPauseAmbientForAbout}
+        onOpenMedalDevLab={() => {
+          setAboutOpen(false);
+          onOpenMedalDevLab?.();
+        }}
       />
     </div>
   );

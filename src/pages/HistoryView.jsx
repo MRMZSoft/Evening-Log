@@ -1,16 +1,40 @@
 import React, { useState } from 'react';
-import { BookOpen, Footprints, Grid, List, MoonStar, Trash2 } from 'lucide-react';
+import { BookOpen, ChevronDown, Footprints, Grid, List, MoonStar, Radio, Trash2 } from 'lucide-react';
 import { RecordWall } from '@/components/features/RecordWall';
 import { SideDrawer } from '@/components/ui/SideDrawer';
+import { Collapsible } from '@/components/ui/Collapsible';
 import { formatDateDisplay, formatTimeShort } from '@/utils/date';
 
-export function HistoryView({ theme, entries, onSelectEntry, onDeleteEntry }) {
+function resolveBroadcastForEntry(entry, broadcasts = []) {
+  if (entry?.savedBroadcast?.text?.trim()) return entry.savedBroadcast;
+  return (broadcasts || []).find((b) => b && b.date === entry?.date && b.text?.trim()) || null;
+}
+
+export function HistoryView({
+  theme,
+  entries,
+  broadcasts = [],
+  achievements,
+  onManualCheckIn,
+  onSelectEntry,
+  onDeleteEntry,
+}) {
   const isPrts = theme === 'prts';
   const [mode, setMode] = useState('wall'); // 'wall' | 'list'
   const [pendingDeleteItem, setPendingDeleteItem] = useState(null);
+  const [expandedBroadcasts, setExpandedBroadcasts] = useState(() => new Set());
   const sorted = Object.values(entries || {}).sort((a, b) =>
     String(b.date || '').localeCompare(String(a.date || ''))
   );
+
+  const toggleBroadcast = (dateKey) => {
+    setExpandedBroadcasts((prev) => {
+      const next = new Set(prev);
+      if (next.has(dateKey)) next.delete(dateKey);
+      else next.add(dateKey);
+      return next;
+    });
+  };
 
   return (
     <div className="animate-soft-in view-safe-pb space-y-4 px-5 pt-2">
@@ -52,7 +76,14 @@ export function HistoryView({ theme, entries, onSelectEntry, onDeleteEntry }) {
       </section>
 
       {mode === 'wall' ? (
-        <RecordWall theme={theme} entries={entries} onSelectEntry={onSelectEntry} />
+        <RecordWall
+          theme={theme}
+          entries={entries}
+          broadcasts={broadcasts}
+          achievements={achievements}
+          onManualCheckIn={onManualCheckIn}
+          onSelectEntry={onSelectEntry}
+        />
       ) : sorted.length === 0 ? (
         <div className="surface-card flex flex-col items-center justify-center gap-2.5 px-6 py-10 text-center">
           <BookOpen className="h-7 w-7 text-ink-muted" />
@@ -131,6 +162,68 @@ export function HistoryView({ theme, entries, onSelectEntry, onDeleteEntry }) {
                 ) : (
                   <p className="text-xs italic text-ink-muted">（未填写日记正文）</p>
                 )}
+
+                {Array.isArray(item.fragments) && item.fragments.length > 0 && (
+                  <div
+                    className={`space-y-1 rounded-xl px-3 py-2 text-[0.6875rem] ${
+                      isPrts ? 'bg-bg/55 font-mono' : 'bg-card-elevated/55'
+                    }`}
+                  >
+                    <div className="meta-label text-[0.5625rem] text-ink-muted">
+                      碎片速记（{item.fragments.length}）
+                    </div>
+                    {item.fragments.map((f, idx) => (
+                      <div key={f.id || idx} className="flex gap-2 leading-relaxed">
+                        <span className={`metric-num shrink-0 ${isPrts ? 'text-[#38BDF8]' : 'text-accent'}`}>
+                          [{f.time || '--:--'}]
+                        </span>
+                        <span className="break-words text-ink-secondary">{f.text}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {(() => {
+                  const bc = resolveBroadcastForEntry(item, broadcasts);
+                  if (!bc) return null;
+                  const isOpen = expandedBroadcasts.has(item.date);
+                  return (
+                    <div className="rounded-xl bg-bg/55 px-3 py-2">
+                      <button
+                        type="button"
+                        onClick={() => toggleBroadcast(item.date)}
+                        className="flex w-full items-center justify-between gap-2 text-left text-[0.6875rem]"
+                      >
+                        <span className="inline-flex min-w-0 items-center gap-1.5 text-ink-secondary">
+                          <Radio className="h-3 w-3 shrink-0 text-accent" />
+                          <span className="truncate font-medium text-ink">
+                            当日播报{bc.personaName ? ` · ${bc.personaName}` : ''}
+                          </span>
+                          {bc.model && bc.model !== 'local-mock' && (
+                            <span className="metric-num hidden shrink-0 rounded bg-card-elevated px-1 py-0.5 text-[0.5625rem] text-ink-muted sm:inline">
+                              {bc.model}
+                            </span>
+                          )}
+                          {bc.createdAt && (
+                            <span className="metric-num shrink-0 text-[0.625rem] text-ink-muted">
+                              {formatTimeShort(bc.createdAt)}
+                            </span>
+                          )}
+                        </span>
+                        <ChevronDown
+                          className={`h-3.5 w-3.5 shrink-0 text-ink-muted transition-transform duration-200 ${
+                            isOpen ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+                      <Collapsible open={isOpen}>
+                        <div className="pt-2 text-xs leading-relaxed text-ink-secondary">
+                          <p className="prts-serif whitespace-pre-wrap">{bc.text}</p>
+                        </div>
+                      </Collapsible>
+                    </div>
+                  );
+                })()}
 
                 <div className="flex justify-end border-t border-line-subtle pt-2">
                   <button

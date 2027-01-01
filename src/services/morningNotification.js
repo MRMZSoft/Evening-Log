@@ -1,6 +1,6 @@
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
-import { addDaysToDate, formatDateKeyFromDate } from '../utils/calendarEvents';
+import { addDaysToDate, formatDateKeyFromDate, getUpcomingCalendarEvents } from '../utils/calendarEvents';
 
 const MORNING_NOTIFICATION_ID = 20260730;
 const TEST_NOTIFICATION_ID = 20260731;
@@ -104,6 +104,7 @@ function getMorningEarlySchedules(schedules = [], baseDate = new Date(), dayOffs
 export function buildMorningNotificationContent({
   weather = null,
   schedules = [],
+  anniversaries = [],
   theme = 'minimal',
   persona = null,
   userName = '',
@@ -114,7 +115,11 @@ export function buildMorningNotificationContent({
   const isPrts = theme === 'prts' || isKaltsit || isAmiya;
   const call = userName?.trim() || (isPrts ? '博士' : '');
 
-  const earlyTasks = getMorningEarlySchedules(schedules, new Date(), dayOffset);
+  const baseNow = new Date();
+  const targetMorningDate = addDaysToDate(baseNow, dayOffset);
+  const morningFestival = getUpcomingCalendarEvents(targetMorningDate, anniversaries, 0)[0] || null;
+
+  const earlyTasks = getMorningEarlySchedules(schedules, baseNow, dayOffset);
   const firstTask = earlyTasks[0] || null;
 
   // 若凌晨刚过零点且预约的是今天早晨，优先用 todayMin/todayMax/weatherText；否则用 tomorrow*
@@ -146,9 +151,10 @@ export function buildMorningNotificationContent({
   const tempRange = weather ? `${forecastMin}~${forecastMax}℃` : '';
 
   if (isKaltsit) {
+    const festPart = morningFestival ? `今日是${morningFestival.name}，愿你这一天平稳顺遂。` : '';
     const weatherPart = weather
       ? hasRain && isTempDrop
-        ? `今日有雨且气温骤降（${tempRange}），出门携带雨具并注意保暖`
+        ? `舰外有雨且气温骤降（${tempRange}），出门携带雨具并注意保暖`
         : hasRain
           ? `${useTodayForecast ? `今日${forecastText}` : `今日降水概率 ${weather.tomorrowPrecipProb}%`}（${tempRange}），出门携带雨具`
           : isTempDrop
@@ -163,11 +169,14 @@ export function buildMorningNotificationContent({
     // Strictly zero exclamation marks for Kal'tsit
     return {
       title: 'PRTS // 晨间天气与排期',
-      body: `${call || '博士'}，${weatherPart}${taskPart}。`.replace(/[！!]+/g, '。'),
+      body: `${call || '博士'}，${festPart}${weatherPart}${taskPart}。`.replace(/[！!]+/g, '。'),
     };
   }
 
   if (isAmiya) {
+    const festPart = morningFestival
+      ? `${morningFestival.kind === 'solar_term' ? `今天是${morningFestival.name}，` : `${morningFestival.name}安康，`}愿今天能多一些轻松的时刻。`
+      : '';
     const weatherPart = weather
       ? hasRain && isTempDrop
         ? `今天有雨还会降温（${tempRange}），出门记得带伞多穿一件外套`
@@ -184,7 +193,7 @@ export function buildMorningNotificationContent({
 
     return {
       title: '罗德岛 // 早安提醒',
-      body: `${call || '博士'}早安。${weatherPart}${taskPart}。`,
+      body: `${call || '博士'}早安。${festPart}${weatherPart}${taskPart}。`,
     };
   }
 
@@ -238,6 +247,7 @@ export async function scheduleTomorrowMorningNotification({
   time = '07:30',
   weather = null,
   schedules = [],
+  anniversaries = [],
   theme = 'minimal',
   persona = null,
   userName = '',
@@ -251,6 +261,7 @@ export async function scheduleTomorrowMorningNotification({
   const content = buildMorningNotificationContent({
     weather,
     schedules,
+    anniversaries,
     theme,
     persona,
     userName,
@@ -306,6 +317,7 @@ export async function scheduleTomorrowMorningNotification({
 export async function sendTestMorningNotification({
   weather = null,
   schedules = [],
+  anniversaries = [],
   theme = 'minimal',
   persona = null,
   userName = '',
@@ -314,6 +326,7 @@ export async function sendTestMorningNotification({
   const content = buildMorningNotificationContent({
     weather,
     schedules,
+    anniversaries,
     theme,
     persona,
     userName,
@@ -367,5 +380,45 @@ export async function sendTestMorningNotification({
     ok: true,
     platform: 'preview',
     ...content,
+  };
+}
+
+// 监听 Android 原生早安通知送达或点击（用于统计 NO.06「早安,晚安」蚀刻章进度）
+export function onMorningNotificationTriggered(callback) {
+  if (!Capacitor.isNativePlatform()) return () => {};
+  let cancelled = false;
+  const handles = [];
+  const seenKeys = new Set();
+
+  const notifyOnce = (notification) => {
+    const id = notification?.id;
+    if (id !== MORNING_NOTIFICATION_ID && id !== TEST_NOTIFICATION_ID) return;
+    const dedupeKey = `${id}_${new Date().toISOString().slice(0, 13)}`; // 同小时内收到+点击仅计 1 次
+    if (seenKeys.has(dedupeKey)) return;
+    seenKeys.add(dedupeKey);
+    callback?.();
+  };
+
+  LocalNotifications.addListener('localNotificationReceived', (notif) => {
+    notifyOnce(notif);
+  })
+    .then((h) => {
+      if (cancelled) h?.remove?.();
+      else handles.push(h);
+    })
+    .catch(() => {});
+
+  LocalNotifications.addListener('localNotificationActionPerformed', (action) => {
+    notifyOnce(action?.notification);
+  })
+    .then((h) => {
+      if (cancelled) h?.remove?.();
+      else handles.push(h);
+    })
+    .catch(() => {});
+
+  return () => {
+    cancelled = true;
+    handles.forEach((h) => h?.remove?.());
   };
 }

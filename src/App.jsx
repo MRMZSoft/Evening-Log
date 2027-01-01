@@ -15,13 +15,25 @@ import { enrichEntryMemory } from './utils/memory';
 import { clearAudioCache, pruneCachedAudio } from './utils/audioCache';
 import {
   cancelMorningNotification,
+  onMorningNotificationTriggered,
   scheduleTomorrowMorningNotification,
 } from './services/morningNotification';
 import { CapsuleDrawer } from '@/components/features/CapsuleDrawer';
+import { DevLabView } from '@/pages/DevLabView';
+import { MedalInspectModal } from '@/components/features/MedalShowcase';
+import { AchievementToast } from '@/components/ui/AchievementToast';
+import { MEDAL_DEFINITIONS, MEDAL_MAP } from '@/data/medals';
 import { fetchWeather, isWeatherCacheFresh } from './services/weatherApi';
 import { generateAutoDiaryWithApi } from './services/broadcastApi';
 import { buildAutoDiaryFacts, generateLocalAutoDiary } from './utils/autoDiary';
 import { clearAllCapsuleAudio, getDueCapsules } from './utils/capsuleStore';
+import {
+  addCheckInDate,
+  createDefaultAchievements,
+  evaluateAchievements,
+  isLateNightNow,
+  normalizeAchievements,
+} from './utils/achievementEngine';
 import {
   checkMediaPermission,
   checkUsagePermission,
@@ -33,7 +45,9 @@ import {
   markBroadcastGenerated,
   onNativeBackButton,
   onOpenTabRequest,
+  onWidgetAction,
   syncChargeInviteConfig,
+  updateWidgetData,
 } from './services/deviceInsights';
 import { useAmbientAudio } from './hooks/useAmbientAudio';
 import { useBackHandler } from './hooks/useBackHandler';
@@ -52,6 +66,7 @@ import {
   getAllPersonas,
   loadDraftEntry,
   loadInitialState,
+  QUOTE_CACHE_KEY,
   saveDraftEntry,
   saveState,
   scaleStatusValue,
@@ -132,6 +147,7 @@ export default function App() {
   const [exitToastVisible, setExitToastVisible] = useState(false);
 
   const navigateTab = useCallback((nextTab, { keepHistoryOrigin = false } = {}) => {
+    setMedalDevOpen(false);
     if (nextTab === 'record' && !keepHistoryOrigin) {
       setCameFromHistory(false);
     }
@@ -161,6 +177,46 @@ export default function App() {
   const [autoBroadcastSignal, setAutoBroadcastSignal] = useState(0);
   const [stopAudioSignal, setStopAudioSignal] = useState(0);
   const [capsuleDrawerOpen, setCapsuleDrawerOpen] = useState(false);
+  const [medalDevOpen, setMedalDevOpen] = useState(false);
+  const [devInspectTarget, setDevInspectTarget] = useState(null);
+  const [toastQueue, setToastQueue] = useState([]);
+  const [quickNoteFocusSignal, setQuickNoteFocusSignal] = useState(0);
+  const [widgetQuote, setWidgetQuote] = useState(() => {
+    try {
+      const raw = localStorage.getItem(QUOTE_CACHE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed?.quote?.text) return parsed.quote.text;
+      }
+    } catch {
+      // ignore
+    }
+    return '';
+  });
+
+  const enqueueAchievementToasts = useCallback((events = []) => {
+    if (!Array.isArray(events) || events.length === 0) return;
+    setToastQueue((prev) => [...prev, ...events]);
+  }, []);
+
+  // 顶部极简 3 秒自动消失通知队列（每次展示 1 条，绝不堆叠打断操作）
+  useEffect(() => {
+    if (toastQueue.length === 0) return undefined;
+    const timer = setTimeout(() => {
+      setToastQueue((prev) => prev.slice(1));
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, [toastQueue]);
+
+  // 首次升级加载时静默扫描历史日记、碎片、播报、胶囊与彩蛋，补发老用户已达成的蚀刻章
+  useEffect(() => {
+    if (corruptedState.active) return;
+    setState((prev) => {
+      if (prev.achievements?.backfilledV1) return prev;
+      const { achievements } = evaluateAchievements(prev, { silent: true });
+      return { ...prev, achievements };
+    });
+  }, [corruptedState.active]);
 
   // Lift ambient audio to App so it keeps playing smoothly across tab switches
   const handleAmbientTimerEnd = useCallback(() => {
@@ -262,15 +318,232 @@ export default function App() {
   );
 
   const handleAddCapsule = (capsule) =>
-    setState((prev) => ({ ...prev, capsules: [capsule, ...(prev.capsules || [])] }));
+    setState((prev) => {
+      const nextState = { ...prev, capsules: [capsule, ...(prev.capsules || [])] };
+      const { achievements, events } = evaluateAchievements(nextState, { currentEntry: draftEntry });
+      enqueueAchievementToasts(events);
+      return { ...nextState, achievements };
+    });
 
   const handleMarkCapsuleOpened = (id) =>
-    setState((prev) => ({
-      ...prev,
-      capsules: (prev.capsules || []).map((c) =>
-        c.id === id && !c.openedAt ? { ...c, openedAt: new Date().toISOString() } : c
-      ),
-    }));
+    setState((prev) => {
+      const nextState = {
+        ...prev,
+        capsules: (prev.capsules || []).map((c) =>
+          c.id === id && !c.openedAt ? { ...c, openedAt: new Date().toISOString() } : c
+        ),
+      };
+      const { achievements, events } = evaluateAchievements(nextState, { currentEntry: draftEntry });
+      enqueueAchievementToasts(events);
+      return { ...nextState, achievements };
+    });
+
+  const handleManualCheckIn = useCallback(() => {
+    const today = getTodayKey();
+    setState((prev) => {
+      const checked = addCheckInDate(prev.achievements, today);
+      const nextState = { ...prev, achievements: checked };
+      const { achievements, events } = evaluateAchievements(nextState, { currentEntry: draftEntry });
+      enqueueAchievementToasts(events);
+      return { ...nextState, achievements };
+    });
+  }, [draftEntry, enqueueAchievementToasts]);
+
+  const handleFragmentsChange = useCallback(
+    (nextFragments, { added = false } = {}) => {
+      const today = getTodayKey();
+      const targetDate = editingDate || today;
+      const lateHit = added && isLateNightNow();
+      setState((prev) => {
+        const existingEntry = prev.entries[targetDate];
+        const nextEntries = existingEntry
+          ? {
+              ...prev.entries,
+              [targetDate]: {
+                ...existingEntry,
+                fragments: nextFragments,
+                updatedAt: new Date().toISOString(),
+              },
+            }
+          : prev.entries;
+
+        if (!added) {
+          return existingEntry ? { ...prev, entries: nextEntries } : prev;
+        }
+
+        const prevAch = normalizeAchievements(prev.achievements);
+        const withCheckIn = addCheckInDate(prevAch, today);
+        const fragCount = Array.isArray(nextFragments) ? nextFragments.length : 0;
+        const nextState = {
+          ...prev,
+          entries: nextEntries,
+          achievements: {
+            ...withCheckIn,
+            stats: {
+              ...withCheckIn.stats,
+              totalFragments: (withCheckIn.stats.totalFragments || 0) + 1,
+              maxDailyFragments: Math.max(withCheckIn.stats.maxDailyFragments || 0, fragCount),
+              lateNightCount: (withCheckIn.stats.lateNightCount || 0) + (lateHit ? 1 : 0),
+            },
+          },
+        };
+        const { achievements, events } = evaluateAchievements(nextState, {
+          currentEntry: { ...draftEntry, fragments: nextFragments },
+        });
+        enqueueAchievementToasts(events);
+        return { ...nextState, achievements };
+      });
+    },
+    [editingDate, draftEntry, enqueueAchievementToasts]
+  );
+
+  const handleMedalDevAction = useCallback(
+    (action) => {
+      if (!action?.type) return;
+      const nowIso = new Date().toISOString();
+      const snap = {
+        at: nowIso,
+        sanityValue: draftEntry?.statusValue ?? (state.theme === 'prts' ? 120 : 88),
+        sanityMax: draftEntry?.statusMax ?? (state.theme === 'prts' ? 135 : 100),
+      };
+
+      if (action.type === 'test_toast') {
+        const sample = MEDAL_MAP['sp-01'] || MEDAL_DEFINITIONS[0];
+        enqueueAchievementToasts([{ type: 'unlock', medal: sample, bgmName: sample.unlocksBgmName }]);
+        return;
+      }
+
+      setState((prev) => {
+        const prevAch = normalizeAchievements(prev.achievements);
+        const nextMedals = { ...prevAch.medals };
+
+        if (action.type === 'reset_all') {
+          const freshAch = { ...createDefaultAchievements(), backfilledV1: true };
+          const curType = prev.ambientConfig?.type || 'rain';
+          const isLockedBgm =
+            curType === 'rhodes-bgm' ||
+            curType === 'bgm-lone-walker' ||
+            curType === 'bgm-lifeflow';
+          return {
+            ...prev,
+            easterEggUnlocked: false,
+            ambientConfig: isLockedBgm
+              ? { ...prev.ambientConfig, enabled: false, type: 'rain' }
+              : prev.ambientConfig,
+            achievements: freshAch,
+          };
+        }
+
+        if (action.type === 'unlock_all') {
+          MEDAL_DEFINITIONS.forEach((m) => {
+            const cur = nextMedals[m.id] || {};
+            nextMedals[m.id] = {
+              unlockedAt: cur.unlockedAt || nowIso,
+              trimmedAt: cur.trimmedAt || (m.autoTrim ? nowIso : null),
+              snapshot: cur.snapshot || snap,
+            };
+          });
+          enqueueAchievementToasts([{ type: 'unlock', medal: MEDAL_MAP['ex-00'], bgmName: null }]);
+          return {
+            ...prev,
+            easterEggUnlocked: true,
+            achievements: {
+              ...prevAch,
+              backfilledV1: true,
+              stats: { ...prevAch.stats, aboutEasterEgg: true },
+              medals: nextMedals,
+            },
+          };
+        }
+
+        if (action.type === 'trim_all') {
+          MEDAL_DEFINITIONS.forEach((m) => {
+            const cur = nextMedals[m.id] || {};
+            nextMedals[m.id] = {
+              unlockedAt: cur.unlockedAt || nowIso,
+              trimmedAt: cur.trimmedAt || nowIso,
+              snapshot: cur.snapshot || snap,
+            };
+          });
+          enqueueAchievementToasts([{ type: 'trim', medal: MEDAL_MAP['ex-00'] }]);
+          return {
+            ...prev,
+            easterEggUnlocked: true,
+            achievements: {
+              ...prevAch,
+              backfilledV1: true,
+              stats: { ...prevAch.stats, aboutEasterEgg: true },
+              medals: nextMedals,
+            },
+          };
+        }
+
+        if (action.type === 'toggle_unlock' && action.medalId) {
+          const def = MEDAL_MAP[action.medalId];
+          const cur = nextMedals[action.medalId];
+          if (cur?.unlockedAt) {
+            delete nextMedals[action.medalId];
+          } else if (def) {
+            nextMedals[action.medalId] = {
+              unlockedAt: nowIso,
+              trimmedAt: def.autoTrim ? nowIso : null,
+              snapshot: snap,
+            };
+            enqueueAchievementToasts([
+              { type: 'unlock', medal: def, bgmName: def.unlocksBgmName || null },
+            ]);
+          }
+          return {
+            ...prev,
+            achievements: { ...prevAch, backfilledV1: true, medals: nextMedals },
+          };
+        }
+
+        if (action.type === 'toggle_trim' && action.medalId) {
+          const def = MEDAL_MAP[action.medalId];
+          const cur = nextMedals[action.medalId] || {};
+          if (cur.trimmedAt) {
+            nextMedals[action.medalId] = { ...cur, trimmedAt: null };
+          } else if (def) {
+            nextMedals[action.medalId] = {
+              unlockedAt: cur.unlockedAt || nowIso,
+              trimmedAt: nowIso,
+              snapshot: cur.snapshot || snap,
+            };
+            enqueueAchievementToasts([{ type: 'trim', medal: def }]);
+          }
+          return {
+            ...prev,
+            achievements: { ...prevAch, backfilledV1: true, medals: nextMedals },
+          };
+        }
+
+        return prev;
+      });
+    },
+    [draftEntry, state.theme, enqueueAchievementToasts]
+  );
+
+  const handleBroadcastListened = useCallback(() => {
+    const lateHit = isLateNightNow();
+    setState((prev) => {
+      const prevAch = normalizeAchievements(prev.achievements);
+      const nextState = {
+        ...prev,
+        achievements: {
+          ...prevAch,
+          stats: {
+            ...prevAch.stats,
+            broadcastListenCount: (prevAch.stats.broadcastListenCount || 0) + 1,
+            lateNightCount: (prevAch.stats.lateNightCount || 0) + (lateHit ? 1 : 0),
+          },
+        },
+      };
+      const { achievements, events } = evaluateAchievements(nextState, { currentEntry: draftEntry });
+      enqueueAchievementToasts(events);
+      return { ...nextState, achievements };
+    });
+  }, [draftEntry, enqueueAchievementToasts]);
 
   const handleDeleteCapsule = (id) =>
     setState((prev) => ({
@@ -395,12 +668,152 @@ export default function App() {
     if (!Number.isNaN(ts)) markBroadcastGenerated(ts);
   }, [latestBroadcastAt]);
 
-  // 点击原生通知后直接打开播报页
+  // 点击原生充电邀请通知后直接打开播报页，并累计充电触发次数（NO.06 蚀刻章）
   useEffect(() => {
     return onOpenTabRequest((tab) => {
-      if (tab === 'broadcast') navigateTab('broadcast');
+      if (tab === 'broadcast') {
+        navigateTab('broadcast');
+        setState((prev) => {
+          const prevAch = normalizeAchievements(prev.achievements);
+          const nextState = {
+            ...prev,
+            achievements: {
+              ...prevAch,
+              stats: {
+                ...prevAch.stats,
+                chargeTriggerCount: (prevAch.stats.chargeTriggerCount || 0) + 1,
+              },
+            },
+          };
+          const { achievements, events } = evaluateAchievements(nextState);
+          enqueueAchievementToasts(events);
+          return { ...nextState, achievements };
+        });
+      }
     });
-  }, [navigateTab]);
+  }, [navigateTab, enqueueAchievementToasts]);
+
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const editingDateRef = useRef(editingDate);
+  editingDateRef.current = editingDate;
+
+  // 监听 Android 桌面小组件点击直达动作（quick_note -> 碎片速记聚焦 / broadcast -> 通讯广播页）
+  // 仅在挂载时注册一次原生监听，避免状态更新时反复解绑重绑
+  useEffect(() => {
+    return onWidgetAction((action) => {
+      if (action === 'quick_note') {
+        const today = getTodayKey();
+        if (editingDateRef.current !== today) {
+          draftDirtyRef.current = false;
+          setCameFromHistory(false);
+          const draftInit = buildInitialDraft(stateRef.current, today);
+          setEditingDate(today);
+          setDraftEntry(draftInit.entry);
+          setDraftRestored(draftInit.restored);
+        }
+        navigateTab('record');
+        setQuickNoteFocusSignal((n) => n + 1);
+      } else if (action === 'broadcast' || action === 'charge_broadcast') {
+        navigateTab('broadcast');
+        if (action === 'charge_broadcast') {
+          setState((prev) => {
+            const prevAch = normalizeAchievements(prev.achievements);
+            const nextState = {
+              ...prev,
+              achievements: {
+                ...prevAch,
+                stats: {
+                  ...prevAch.stats,
+                  chargeTriggerCount: (prevAch.stats.chargeTriggerCount || 0) + 1,
+                },
+              },
+            };
+            const { achievements, events } = evaluateAchievements(nextState);
+            enqueueAchievementToasts(events);
+            return { ...nextState, achievements };
+          });
+        }
+      }
+    });
+  }, [navigateTab, enqueueAchievementToasts]);
+
+  // 静默同步 2×2 / 4×2 Android 原生桌面小组件数据（启动、理智变动、每日报到、一言刷新、主题切换时触发）
+  const widgetSourceEntry = useMemo(() => {
+    if (editingDate === todayKey) return draftEntry;
+    const existing = state.entries[todayKey];
+    const targetMax = state.theme === 'prts' ? 135 : 100;
+    if (existing) {
+      return {
+        ...existing,
+        statusValue: scaleStatusValue(existing.statusValue, existing.statusMax || 100, targetMax),
+        statusMax: targetMax,
+      };
+    }
+    return createEmptyEntry(todayKey, state.theme);
+  }, [editingDate, todayKey, draftEntry, state.entries, state.theme]);
+
+  const checkedInTodayForWidget = Boolean(
+    state.achievements?.checkIns?.dates?.includes(todayKey)
+  );
+
+  useEffect(() => {
+    if (!isDeviceInsightsAvailable() || corruptedState.active) return undefined;
+    const maxSanity = widgetSourceEntry.statusMax || (state.theme === 'prts' ? 135 : 100);
+    const sanity = Math.min(maxSanity, Math.max(0, Number(widgetSourceEntry.statusValue) || 0));
+    const parsedUpdatedAt = widgetSourceEntry.sanityUpdatedAt
+      ? Number(widgetSourceEntry.sanityUpdatedAt)
+      : widgetSourceEntry.updatedAt
+        ? Date.parse(widgetSourceEntry.updatedAt)
+        : 0;
+    const sanityUpdatedAt = Number.isFinite(parsedUpdatedAt) && parsedUpdatedAt > 0
+      ? parsedUpdatedAt
+      : Date.now();
+
+    const timer = setTimeout(() => {
+      updateWidgetData({
+        sanity,
+        maxSanity,
+        sanityUpdatedAt,
+        recoverMinutesPerPoint: 6,
+        checkedInToday: checkedInTodayForWidget,
+        quote: widgetQuote,
+        theme: state.theme,
+      });
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [
+    corruptedState.active,
+    widgetSourceEntry.statusValue,
+    widgetSourceEntry.statusMax,
+    widgetSourceEntry.sanityUpdatedAt,
+    widgetSourceEntry.updatedAt,
+    checkedInTodayForWidget,
+    widgetQuote,
+    state.theme,
+  ]);
+
+  // 监听 Android 早安本地推送送达/点击，累计早安触发次数（NO.06 蚀刻章）
+  useEffect(() => {
+    return onMorningNotificationTriggered(() => {
+      setState((prev) => {
+        const prevAch = normalizeAchievements(prev.achievements);
+        const nextState = {
+          ...prev,
+          achievements: {
+            ...prevAch,
+            stats: {
+              ...prevAch.stats,
+              morningTriggerCount: (prevAch.stats.morningTriggerCount || 0) + 1,
+            },
+          },
+        };
+        const { achievements, events } = evaluateAchievements(nextState);
+        enqueueAchievementToasts(events);
+        return { ...nextState, achievements };
+      });
+    });
+  }, [enqueueAchievementToasts]);
 
   // 统一接入系统返回键/手势：Android 原生走 OnBackPressedCallback，Web/PWA 走 History 哨兵
   useEffect(() => {
@@ -453,6 +866,7 @@ export default function App() {
         time,
         weather,
         schedules: state.schedules || [],
+        anniversaries: state.anniversaries || [],
         theme: state.theme,
         persona: activePersona,
         userName: state.userName,
@@ -474,6 +888,7 @@ export default function App() {
       state.morningPushConfig,
       state.weatherConfig?.cached,
       state.schedules,
+      state.anniversaries,
       state.theme,
       activePersona,
       state.userName,
@@ -499,7 +914,11 @@ export default function App() {
 
   const handleUpdateDraft = (patch) => {
     draftDirtyRef.current = true;
-    setDraftEntry((prev) => ({ ...prev, ...patch }));
+    const stamped =
+      patch && Object.prototype.hasOwnProperty.call(patch, 'statusValue')
+        ? { ...patch, sanityUpdatedAt: Date.now() }
+        : patch;
+    setDraftEntry((prev) => ({ ...prev, ...stamped }));
   };
 
   const handleDiscardDraft = () => {
@@ -519,27 +938,69 @@ export default function App() {
     );
   };
 
+function toBroadcastSnapshot(record) {
+  if (!record || !record.text?.trim()) return null;
+  return {
+    id: record.id || '',
+    text: record.text,
+    personaId: record.personaId || '',
+    personaName: record.personaName || '',
+    model: record.model || '',
+    source: record.source || 'api',
+    createdAt: record.createdAt || '',
+    weatherSummary: record.weatherSummary || '',
+  };
+}
+
+function attachBroadcastForDate(entry, broadcasts, dateKey) {
+  const latest = (broadcasts || []).find((b) => b && b.date === dateKey && b.text?.trim());
+  const snapshot = toBroadcastSnapshot(latest);
+  if (snapshot) {
+    return { ...entry, savedBroadcast: snapshot };
+  }
+  return entry;
+}
+
   const handleSaveEntry = () => {
     const max = state.theme === 'prts' ? 135 : 100;
-    const baseEntry = {
-      ...draftEntry,
-      date: editingDate,
-      statusValue: Math.min(max, Math.max(0, Number(draftEntry.statusValue) || 0)),
-      statusMax: max,
-      updatedAt: new Date().toISOString(),
-    };
+    const lateHit = isLateNightNow();
+    const baseEntry = attachBroadcastForDate(
+      {
+        ...draftEntry,
+        date: editingDate,
+        statusValue: Math.min(max, Math.max(0, Number(draftEntry.statusValue) || 0)),
+        statusMax: max,
+        updatedAt: new Date().toISOString(),
+      },
+      state.broadcasts,
+      editingDate
+    );
     const finalized = enrichEntryMemory(baseEntry);
     draftDirtyRef.current = false;
     clearDraftEntry();
     setDraftRestored(false);
     setDraftEntry(finalized);
-    setState((prev) => ({
-      ...prev,
-      entries: {
-        ...prev.entries,
-        [editingDate]: finalized,
-      },
-    }));
+    setState((prev) => {
+      const prevAch = normalizeAchievements(prev.achievements);
+      const withCheckIn = addCheckInDate(prevAch, editingDate);
+      const nextState = {
+        ...prev,
+        entries: {
+          ...prev.entries,
+          [editingDate]: attachBroadcastForDate(finalized, prev.broadcasts, editingDate),
+        },
+        achievements: {
+          ...withCheckIn,
+          stats: {
+            ...withCheckIn.stats,
+            lateNightCount: (withCheckIn.stats.lateNightCount || 0) + (lateHit ? 1 : 0),
+          },
+        },
+      };
+      const { achievements, events } = evaluateAchievements(nextState, { currentEntry: finalized });
+      enqueueAchievementToasts(events);
+      return { ...nextState, achievements };
+    });
     setSavedFlash(true);
     setTimeout(() => setSavedFlash(false), 1800);
   };
@@ -548,13 +1009,17 @@ export default function App() {
     (entryToCommit) => {
       const max = state.theme === 'prts' ? 135 : 100;
       const targetDate = entryToCommit?.date || editingDate;
-      const baseEntry = {
-        ...entryToCommit,
-        date: targetDate,
-        statusValue: Math.min(max, Math.max(0, Number(entryToCommit?.statusValue) || 0)),
-        statusMax: max,
-        updatedAt: new Date().toISOString(),
-      };
+      const baseEntry = attachBroadcastForDate(
+        {
+          ...entryToCommit,
+          date: targetDate,
+          statusValue: Math.min(max, Math.max(0, Number(entryToCommit?.statusValue) || 0)),
+          statusMax: max,
+          updatedAt: new Date().toISOString(),
+        },
+        state.broadcasts,
+        targetDate
+      );
       const finalized = enrichEntryMemory(baseEntry);
       if (targetDate === editingDate) {
         draftDirtyRef.current = false;
@@ -562,16 +1027,23 @@ export default function App() {
         setDraftRestored(false);
       }
       setDraftEntry((prev) => (prev.date === targetDate ? finalized : prev));
-      setState((prev) => ({
-        ...prev,
-        entries: {
-          ...prev.entries,
-          [targetDate]: finalized,
-        },
-      }));
+      setState((prev) => {
+        const withCheckIn = addCheckInDate(prev.achievements, targetDate);
+        const nextState = {
+          ...prev,
+          entries: {
+            ...prev.entries,
+            [targetDate]: attachBroadcastForDate(finalized, prev.broadcasts, targetDate),
+          },
+          achievements: withCheckIn,
+        };
+        const { achievements, events } = evaluateAchievements(nextState, { currentEntry: finalized });
+        enqueueAchievementToasts(events);
+        return { ...nextState, achievements };
+      });
       return finalized;
     },
-    [state.theme, editingDate]
+    [state.theme, state.broadcasts, editingDate, enqueueAchievementToasts]
   );
 
   // 零输入·自动生成今日简报：汇总自动采集数据 -> DeepSeek 写今日回顾 -> 归档 -> 触发晚间播报
@@ -792,13 +1264,45 @@ export default function App() {
   };
 
   const handleAddBroadcast = (record) => {
+    const snapshot = toBroadcastSnapshot(record);
+    if (snapshot && record?.date) {
+      setDraftEntry((prev) =>
+        prev.date === record.date ? { ...prev, savedBroadcast: snapshot } : prev
+      );
+    }
     setState((prev) => {
       const next = [record, ...prev.broadcasts].slice(0, 30);
       // Automatically prune orphaned IndexedDB audio blobs outside the kept 30 records
       pruneCachedAudio(next.map((b) => b.id));
-      return {
+      const existingEntry = record?.date ? prev.entries[record.date] : null;
+      let nextEntries = prev.entries;
+      if (snapshot && record?.date) {
+        const baseEntry =
+          existingEntry ||
+          createEmptyEntry(record.date, prev.theme);
+        nextEntries = {
+          ...prev.entries,
+          [record.date]: {
+            ...baseEntry,
+            savedBroadcast: snapshot,
+            updatedAt: baseEntry.updatedAt || record.createdAt || new Date().toISOString(),
+          },
+        };
+      }
+      const withCheckIn = addCheckInDate(prev.achievements, record?.date || getTodayKey());
+      const nextState = {
         ...prev,
+        entries: nextEntries,
         broadcasts: next,
+        achievements: withCheckIn,
+      };
+      const { achievements, events } = evaluateAchievements(nextState, {
+        currentEntry: nextEntries[record?.date] || draftEntry,
+      });
+      enqueueAchievementToasts(events);
+      return {
+        ...nextState,
+        achievements,
       };
     });
   };
@@ -808,10 +1312,14 @@ export default function App() {
     clearDraftEntry();
     setDraftRestored(false);
     setStopAudioSignal((n) => n + 1);
-    setState((prev) => ({
-      ...normalizedState,
-      capsules: normalizedState.capsules?.length ? normalizedState.capsules : prev.capsules || [],
-    }));
+    setState((prev) => {
+      const merged = {
+        ...normalizedState,
+        capsules: normalizedState.capsules?.length ? normalizedState.capsules : prev.capsules || [],
+      };
+      const { achievements } = evaluateAchievements(merged, { silent: true });
+      return { ...merged, achievements };
+    });
     const today = getTodayKey();
     const existing = normalizedState.entries?.[today];
     const targetMax = normalizedState.theme === 'prts' ? 135 : 100;
@@ -978,6 +1486,7 @@ export default function App() {
 
   return (
     <div className="app-shell flex flex-col md:flex-row">
+      <AchievementToast toast={toastQueue[0] || null} theme={state.theme} />
       {/* Landscape / Tablet / Desktop Left Sidebar (>=768px) */}
       <aside
         className={`hidden md:sticky md:top-0 md:flex md:h-[100dvh] md:w-[4.75rem] md:shrink-0 md:flex-col md:justify-between md:px-2.5 md:py-5 lg:w-[14.5rem] lg:px-4 ${
@@ -1156,7 +1665,7 @@ export default function App() {
           </div>
         )}
         {/* Sticky Minimal Top Header (Mobile & Foldable <768px; >=768px uses left sidebar) */}
-        <header className="sticky top-0 z-20 w-full bg-bg/85 backdrop-blur-md md:hidden">
+        <header className="top-safe-header sticky top-0 z-20 w-full bg-bg/92 backdrop-blur-md md:hidden">
           <div className="mx-auto flex w-full max-w-[680px] items-center justify-between px-5 py-3.5">
             <div className="flex items-center gap-2">
               {isPrts ? (
@@ -1189,7 +1698,17 @@ export default function App() {
 
         {/* Main Content */}
         <main className="mx-auto w-full max-w-[680px] flex-1 md:max-w-[65rem] md:px-3 md:pt-3 lg:px-8 lg:pt-5">
-        {activeTab === 'record' && (
+        {medalDevOpen && (
+          <DevLabView
+            theme={state.theme}
+            achievements={state.achievements}
+            onDevAction={handleMedalDevAction}
+            onInspectMedal={setDevInspectTarget}
+            onBack={() => setMedalDevOpen(false)}
+          />
+        )}
+
+        {!medalDevOpen && activeTab === 'record' && (
           <RecordView
             theme={state.theme}
             userName={state.userName}
@@ -1202,9 +1721,15 @@ export default function App() {
             deviceInsights={state.deviceInsights}
             dueCapsules={dueCapsules}
             capsuleCount={(state.capsules || []).length}
+            achievements={state.achievements}
             zeroInputLoading={zeroInputLoading}
             onZeroInputBriefing={handleZeroInputBriefing}
             onOpenCapsules={() => setCapsuleDrawerOpen(true)}
+            onManualCheckIn={handleManualCheckIn}
+            onFragmentsChange={handleFragmentsChange}
+            onQuoteChange={setWidgetQuote}
+            quickNoteFocusSignal={quickNoteFocusSignal}
+            onConsumedQuickNoteFocus={() => setQuickNoteFocusSignal(0)}
             onUpdateEntry={handleUpdateDraft}
             onSaveEntry={handleSaveEntry}
             onAddBodyTag={handleAddBodyTag}
@@ -1217,7 +1742,7 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'schedule' && (
+        {!medalDevOpen && activeTab === 'schedule' && (
           <ScheduleView
             theme={state.theme}
             schedules={state.schedules || []}
@@ -1233,7 +1758,7 @@ export default function App() {
         )}
 
         {/* Keep BroadcastView mounted while hidden so switching tabs never interrupts voice or drops an in-flight API generation */}
-        <div className={activeTab === 'broadcast' ? 'block' : 'hidden'}>
+        <div className={!medalDevOpen && activeTab === 'broadcast' ? 'block' : 'hidden'}>
           <BroadcastView
             theme={state.theme}
             userName={state.userName}
@@ -1255,10 +1780,12 @@ export default function App() {
             deviceInsights={state.deviceInsights}
             flipToMuteEnabled={state.flipToMuteEnabled !== false}
             easterEggUnlocked={Boolean(state.easterEggUnlocked)}
+            achievements={state.achievements}
             broadcasts={state.broadcasts}
             ttsRate={state.ttsRate}
             ttsVoiceURI={state.ttsVoiceURI}
             onVoiceActiveChange={setIsVoiceActive}
+            onBroadcastListened={handleBroadcastListened}
             onChangeTtsRate={(ttsRate) => setState((prev) => ({ ...prev, ttsRate }))}
             onChangeTtsVoiceURI={(ttsVoiceURI) => setState((prev) => ({ ...prev, ttsVoiceURI }))}
             onChangeWeatherCache={(cached) =>
@@ -1285,16 +1812,19 @@ export default function App() {
           />
         </div>
 
-        {activeTab === 'history' && (
+        {!medalDevOpen && activeTab === 'history' && (
           <HistoryView
             theme={state.theme}
             entries={state.entries}
+            broadcasts={state.broadcasts}
+            achievements={state.achievements}
+            onManualCheckIn={handleManualCheckIn}
             onSelectEntry={handleSelectHistoryEntry}
             onDeleteEntry={handleDeleteEntry}
           />
         )}
 
-        {activeTab === 'settings' && (
+        {!medalDevOpen && activeTab === 'settings' && (
           <SettingsView
             state={state}
             personas={personas}
@@ -1353,7 +1883,22 @@ export default function App() {
             onRestoreBackup={handleRestoreBackup}
             onOpenAnniversaries={handleOpenAnniversaries}
             onUnlockEasterEgg={() =>
-              setState((prev) => ({ ...prev, easterEggUnlocked: true }))
+              setState((prev) => {
+                const prevAch = normalizeAchievements(prev.achievements);
+                const nextState = {
+                  ...prev,
+                  easterEggUnlocked: true,
+                  achievements: {
+                    ...prevAch,
+                    stats: { ...prevAch.stats, aboutEasterEgg: true },
+                  },
+                };
+                const { achievements, events } = evaluateAchievements(nextState, {
+                  currentEntry: draftEntry,
+                });
+                enqueueAchievementToasts(events);
+                return { ...nextState, achievements };
+              })
             }
             onPauseAmbientForAbout={() =>
               setState((prev) => ({
@@ -1361,6 +1906,7 @@ export default function App() {
                 ambientConfig: { ...prev.ambientConfig, enabled: false },
               }))
             }
+            onOpenMedalDevLab={() => setMedalDevOpen(true)}
             onRestartOnboarding={() =>
               setState((prev) => ({ ...prev, onboardingCompleted: false }))
             }
@@ -1386,6 +1932,17 @@ export default function App() {
           }))
         }
       />
+
+      {devInspectTarget && (
+        <MedalInspectModal
+          medal={devInspectTarget.medal}
+          record={devInspectTarget.record}
+          stats={state.achievements?.stats || {}}
+          medals={state.achievements?.medals || {}}
+          theme={state.theme}
+          onClose={() => setDevInspectTarget(null)}
+        />
+      )}
 
       {/* Full-bleed Fixed Bottom Navigation (<768px only; >=768px uses left sidebar) */}
       <nav
