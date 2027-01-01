@@ -20,6 +20,7 @@ Every class below MUST remain `-keep` in `android/app/proguard-rules.pro` (relea
 ## Security, Privacy & WebView Constraints
 
 - Keep `android:allowBackup="false"`, `android:fullBackupContent="@xml/backup_rules"`, and `android:dataExtractionRules="@xml/data_extraction_rules"` in `AndroidManifest.xml`.
+- Keep `"SystemBars": { "insetsHandling": "disable", "style": "DARK" }` in `capacitor.config.json` + `android:windowSoftInputMode="adjustResize"` in `AndroidManifest.xml`: Capacitor 9's `SystemBars` otherwise applies `ime.bottom` padding on `DecorView` while `MainActivity` also pads `android.R.id.content`, doubling keyboard subtraction and crushing the WebView to a ~120dp strip. `MainActivity` MUST remain the single inset owner and return zeroed `systemBars`/`ime` insets (not `CONSUMED`).
 - Charge invite toggle in `SettingsView.jsx` MUST require `NotificationListenerService` permission (`checkMediaPermission().granted`) before enabling.
 - `MainActivity` disables WebView media gesture lockout; frontend plays MP3/Blob audio via native `HTML5 Audio` (never `createMediaElementSource`) to prevent silence on Huawei EMUI / HarmonyOS.
 - Workbox PWA Service Worker registration (`src/main.jsx`) MUST stay skipped on Capacitor native APK.

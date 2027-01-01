@@ -52,6 +52,7 @@ import {
 } from './services/deviceInsights';
 import { AudioProvider } from './contexts/AudioContext';
 import { useBackHandler } from './hooks/useBackHandler';
+import { useVirtualKeyboardOpen } from './hooks/useVirtualKeyboardOpen';
 import {
   attachWebBackBridge,
   BACK_PRIORITY,
@@ -1552,6 +1553,7 @@ export default function App() {
 
   const isMainShellActive = state.onboardingCompleted && !corruptedState.active;
   const isEditingPastDate = isMainShellActive && activeTab === 'record' && editingDate !== todayKey;
+  const virtualKeyboardOpen = useVirtualKeyboardOpen();
 
   useBackHandler(isEditingPastDate, handleBackFromPastDate, {
     priority: BACK_PRIORITY.SUBVIEW,
@@ -2420,9 +2422,11 @@ export default function App() {
         />
       )}
 
-      {/* Full-bleed Fixed Bottom Navigation (<768px only; >=768px uses left sidebar) */}
+      {/* Full-bleed Fixed Bottom Navigation (<768px only; hidden while mobile soft keyboard is open) */}
       <nav
         className={`bottom-safe-nav fixed inset-x-0 bottom-0 z-30 w-full bg-bg/92 px-3 pt-2 backdrop-blur-md md:hidden ${
+          virtualKeyboardOpen ? 'hidden' : ''
+        } ${
           isPrts ? 'border-t border-line' : 'border-t border-white/[0.04]'
         }`}
       >

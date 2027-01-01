@@ -136,6 +136,14 @@ body {
   padding-right: env(safe-area-inset-right);
 }
 
+/* Keep focused inputs/textareas clear of sticky mobile headers when scrolled into view above IME */
+input,
+textarea,
+select {
+  scroll-margin-top: calc(var(--safe-top) + 4.5rem);
+  scroll-margin-bottom: 1.5rem;
+}
+
 /* Sticky mobile header always shields the status bar safe area even while scrolling */
 .top-safe-header {
   padding-top: var(--safe-top);

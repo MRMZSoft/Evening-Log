@@ -10,6 +10,10 @@
     "CapacitorHttp": {
       "enabled": true
     },
+    "SystemBars": {
+      "insetsHandling": "disable",
+      "style": "DARK"
+    },
     "LocalNotifications": {
       "smallIcon": "ic_stat_evening_log",
       "iconColor": "#22BBFF"

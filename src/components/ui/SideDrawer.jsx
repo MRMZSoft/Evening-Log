@@ -65,7 +65,7 @@ export function SideDrawer({ open, onClose, title, subtitle, children }) {
   const content = open ? { title, subtitle, children } : snapshotRef.current;
 
   return createPortal(
-    <div className="pointer-events-none fixed inset-0 z-50 h-[100dvh] w-full overflow-clip">
+    <div className="pointer-events-none fixed inset-0 z-50 w-full overflow-clip">
       <div
         className={`absolute inset-0 bg-black/55 ${
           isClosing

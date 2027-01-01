@@ -31,8 +31,16 @@ public class MainActivity extends BridgeActivity {
             SystemBarStyle.dark(darkBarColor)
         );
 
-        // 为 Android 15+ Edge-to-Edge 显式应用状态栏/刘海/导航栏/输入法安全区内边距，
-        // 避免滑动页面或顶部 Toast 与系统状态栏发生重叠
+        // 兜底清除 DecorView 上任何外层 inset 监听与 padding（配合 capacitor.config.json 中
+        // SystemBars.insetsHandling="disable"），彻底避免与 contentView 双重扣减软键盘高度
+        View decorView = getWindow().getDecorView();
+        decorView.setBackgroundColor(darkBarColor);
+        ViewCompat.setOnApplyWindowInsetsListener(decorView, null);
+        decorView.setPadding(0, 0, 0, 0);
+
+        // 由 contentView 统一且仅一次应用状态栏/刘海/导航栏/输入法安全区内边距，
+        // 并向 WebView 返回清零后的 insets（避免返回 CONSUMED 影响 Chromium 安全区刷新，
+        // 同时将 IME 置为不可见与 0，防止 WebView 139+ 再次收缩可视视口）
         View contentView = findViewById(android.R.id.content);
         if (contentView != null) {
             contentView.setBackgroundColor(darkBarColor);
@@ -41,13 +49,22 @@ public class MainActivity extends BridgeActivity {
                     WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
                 );
                 Insets ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
+                boolean imeVisible = windowInsets.isVisible(WindowInsetsCompat.Type.ime());
+                int bottomInset = imeVisible ? Math.max(bars.bottom, ime.bottom) : bars.bottom;
                 v.setPadding(
                     bars.left,
                     bars.top,
                     bars.right,
-                    Math.max(bars.bottom, ime.bottom)
+                    bottomInset
                 );
-                return WindowInsetsCompat.CONSUMED;
+                return new WindowInsetsCompat.Builder(windowInsets)
+                    .setInsets(
+                        WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout(),
+                        Insets.NONE
+                    )
+                    .setInsets(WindowInsetsCompat.Type.ime(), Insets.NONE)
+                    .setVisible(WindowInsetsCompat.Type.ime(), false)
+                    .build();
             });
             ViewCompat.requestApplyInsets(contentView);
         }
