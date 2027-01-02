@@ -10,8 +10,10 @@
 
 :root,
 [data-theme='minimal'] {
-  --safe-top: env(safe-area-inset-top, 0px);
-  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-top: var(--native-safe-top, env(safe-area-inset-top, 0px));
+  --safe-right: var(--native-safe-right, env(safe-area-inset-right, 0px));
+  --safe-bottom: var(--native-safe-bottom, env(safe-area-inset-bottom, 0px));
+  --safe-left: var(--native-safe-left, env(safe-area-inset-left, 0px));
   --bg: #101113;
   --bg-rgb: 16 17 19;
   --bg-outer: #0a0b0c;
@@ -113,6 +115,7 @@ body {
   margin: 0;
   padding: 0;
   min-height: 100%;
+  overscroll-behavior: none;
   background-color: var(--bg);
   color: var(--text-primary);
   font-family: 'Google Sans', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'PingFang SC',
@@ -132,8 +135,8 @@ body {
   min-height: 100dvh;
   background-color: var(--bg);
   transition: background-color 0.22s ease, color 0.22s ease;
-  padding-left: env(safe-area-inset-left);
-  padding-right: env(safe-area-inset-right);
+  padding-left: var(--safe-left);
+  padding-right: var(--safe-right);
 }
 
 /* Keep focused inputs/textareas clear of sticky mobile headers when scrolled into view above IME */
@@ -170,7 +173,10 @@ select {
   min-height: 100dvh;
   margin: 0 auto;
   background-color: var(--bg);
-  padding-top: env(safe-area-inset-top);
+  padding-top: var(--safe-top);
+  padding-bottom: var(--safe-bottom);
+  padding-left: var(--safe-left);
+  padding-right: var(--safe-right);
 }
 
 @media (min-width: 768px) {
@@ -181,7 +187,7 @@ select {
     border-radius: 24px;
     box-shadow: 0 24px 60px rgba(0, 0, 0, 0.38);
     overflow: hidden;
-    padding-top: 0;
+    padding: 0;
   }
 }
 
@@ -363,18 +369,23 @@ input[type='range'].app-slider::-moz-range-thumb {
 }
 
 
-/* Safe bottom spacer for fixed bottom nav (iPhone Home Indicator ready) */
+/* Safe bottom spacer for fixed bottom nav (Android gesture bar & iPhone Home Indicator ready) */
 .bottom-safe-nav {
-  padding-bottom: max(12px, env(safe-area-inset-bottom));
+  padding-bottom: max(12px, var(--safe-bottom));
+}
+
+/* Instant OS-authoritative hide when Android IME is visible (zero React/blur timing race) */
+html[data-native-ime='1'] .bottom-safe-nav {
+  display: none !important;
 }
 
 .view-safe-pb {
-  padding-bottom: calc(6.75rem + env(safe-area-inset-bottom));
+  padding-bottom: calc(6.75rem + var(--safe-bottom));
 }
 
 @media (min-width: 768px) {
   .view-safe-pb {
-    padding-bottom: 2.75rem;
+    padding-bottom: calc(2.75rem + var(--safe-bottom));
   }
 }
 
@@ -382,7 +393,7 @@ input[type='range'].app-slider::-moz-range-thumb {
 @media (max-height: 460px) {
   .bottom-safe-nav {
     padding-top: 4px !important;
-    padding-bottom: max(6px, env(safe-area-inset-bottom));
+    padding-bottom: max(6px, var(--safe-bottom));
   }
 }
 
@@ -407,33 +418,49 @@ input[type='range'].app-slider::-moz-range-thumb {
   transform: scaleY(0.28);
 }
 
-/* Clean custom scrollbars */
-::-webkit-scrollbar {
-  width: 4px;
-  height: 4px;
+/* Hide intrusive side scrollbars while preserving smooth wheel/touch scrolling */
+html,
+body,
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.2);
-  border-radius: 9999px;
+
+*::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 /* Fade-in transition */
 @keyframes soft-in {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translate3d(0, 6px, 0);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 .animate-soft-in {
-  animation: soft-in 0.22s ease-out;
+  animation: soft-in 0.22s ease-out both;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -10px, 0) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.animate-toast-in {
+  animation: toast-in 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 /* Remove number input spinners */
@@ -503,6 +530,8 @@ input[type='date']::-webkit-date-and-time-value {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .animate-soft-in,
+  .animate-toast-in,
   .drawer-panel,
   .drawer-panel-closing,
   .drawer-backdrop,

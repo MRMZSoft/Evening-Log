@@ -12,6 +12,7 @@ Every class below MUST remain `-keep` in `android/app/proguard-rules.pro` (relea
 
 - `DeviceInsightsPlugin`: Capacitor bridge (`registerPlugin('DeviceInsights')`) for usage stats (`22:00–02:00` cross-midnight window + screen-off settlement), media track listener, charge invite sync, exact alarm check/settings, widget sync, SAF export location, and native TTS calls.
 - `NativeTtsHelper`: Thread-safe Android `TextToSpeech` wrapper (280-char chunking, early-callback race guard, foreground re-probe). Requires `<action android:name="android.intent.action.TTS_SERVICE" />` in `<queries>`.
+- `FlipToMuteHelper`: Proximity + gravity/accelerometer flip-face-down detector registered only while audio plays (prevents bed-viewing false triggers; falls back to strict flat+stillness on devices without proximity).
 - `MediaTrackListenerService`: `NotificationListenerService` for daily song detection + dynamic `ACTION_POWER_CONNECTED` charge invite receiver.
 - `ChargeInviteHelper`: Night charge invite window (`restTime - 90m` to `02:00`, skips if broadcast generated within 4h before window start).
 - `VoiceCapsuleWebChromeClient`: Same-origin microphone permission grant in WebView.
@@ -20,7 +21,7 @@ Every class below MUST remain `-keep` in `android/app/proguard-rules.pro` (relea
 ## Security, Privacy & WebView Constraints
 
 - Keep `android:allowBackup="false"`, `android:fullBackupContent="@xml/backup_rules"`, and `android:dataExtractionRules="@xml/data_extraction_rules"` in `AndroidManifest.xml`.
-- Keep `"SystemBars": { "insetsHandling": "disable", "style": "DARK" }` in `capacitor.config.json` + `android:windowSoftInputMode="adjustResize"` in `AndroidManifest.xml`: Capacitor 9's `SystemBars` otherwise applies `ime.bottom` padding on `DecorView` while `MainActivity` also pads `android.R.id.content`, doubling keyboard subtraction and crushing the WebView to a ~120dp strip. `MainActivity` MUST remain the single inset owner and return zeroed `systemBars`/`ime` insets (not `CONSUMED`).
+- Keep `"SystemBars": { "insetsHandling": "disable", "style": "DARK" }` in `capacitor.config.json` + `android:windowSoftInputMode="adjustResize"` in `AndroidManifest.xml`: Capacitor 9's `SystemBars` otherwise applies `ime.bottom` padding on `DecorView` while `MainActivity` also pads `android.R.id.content`, doubling keyboard subtraction and crushing the WebView to a ~120dp strip. `MainActivity` owns true edge-to-edge transparency (`Color.TRANSPARENT` + contrast enforcement disabled + cutout mode), applies ONLY `ime.bottom` on `contentView`, injects `--native-safe-top/right/bottom/left` + `data-native-ime` into WebView, and returns zeroed `systemBars`/`ime` insets (not `CONSUMED`). Keep `webView.setOverScrollMode(OVER_SCROLL_NEVER)` and native scrollbars disabled.
 - Charge invite toggle in `SettingsView.jsx` MUST require `NotificationListenerService` permission (`checkMediaPermission().granted`) before enabling.
 - `MainActivity` disables WebView media gesture lockout; frontend plays MP3/Blob audio via native `HTML5 Audio` (never `createMediaElementSource`) to prevent silence on Huawei EMUI / HarmonyOS.
 - Workbox PWA Service Worker registration (`src/main.jsx`) MUST stay skipped on Capacitor native APK.

@@ -264,6 +264,7 @@ export default function App() {
   const [capsuleDrawerOpen, setCapsuleDrawerOpen] = useState(false);
   const [devInspectTarget, setDevInspectTarget] = useState(null);
   const [toastQueue, setToastQueue] = useState([]);
+  const toastSeqRef = useRef(0);
   const [quickNoteFocusSignal, setQuickNoteFocusSignal] = useState(0);
   const [widgetQuote, setWidgetQuote] = useState(() => {
     try {
@@ -280,17 +281,23 @@ export default function App() {
 
   const enqueueAchievementToasts = useCallback((events = []) => {
     if (!Array.isArray(events) || events.length === 0) return;
-    setToastQueue((prev) => [...prev, ...events]);
+    const stamped = events.map((ev) => ({
+      ...ev,
+      _toastId: ++toastSeqRef.current,
+    }));
+    setToastQueue((prev) => [...prev, ...stamped]);
   }, []);
 
-  // 顶部极简 3 秒自动消失通知队列（每次展示 1 条，绝不堆叠打断操作）
+  const activeToastId = toastQueue[0]?._toastId ?? null;
+
+  // 顶部极简 3 秒自动消失通知队列（每次展示 1 条，追加新通知不重置当前倒计时）
   useEffect(() => {
-    if (toastQueue.length === 0) return undefined;
+    if (activeToastId == null) return undefined;
     const timer = setTimeout(() => {
       setToastQueue((prev) => prev.slice(1));
     }, 3000);
     return () => clearTimeout(timer);
-  }, [toastQueue]);
+  }, [activeToastId]);
 
   // 启动时完成 IndexedDB 异步加载与旧版 localStorage -> IndexedDB 无损迁移
   useEffect(() => {
@@ -1845,15 +1852,17 @@ export default function App() {
     <div
       role="status"
       aria-live="polite"
-      className="pointer-events-none fixed bottom-24 left-1/2 z-[60] -translate-x-1/2 whitespace-nowrap rounded-full border border-line bg-card-elevated/95 px-4 py-2 text-xs text-ink shadow-lg backdrop-blur-md animate-soft-in"
+      className="pointer-events-none fixed inset-x-0 bottom-[calc(6rem+var(--safe-bottom))] z-[60] flex justify-center px-4"
     >
-      {state.theme === 'prts' ? '再按一次返回退出终端' : '再按一次返回退出应用'}
+      <div className="animate-soft-in whitespace-nowrap rounded-full border border-line bg-card-elevated/95 px-4 py-2 text-xs text-ink shadow-lg backdrop-blur-md">
+        {state.theme === 'prts' ? '再按一次返回退出终端' : '再按一次返回退出应用'}
+      </div>
     </div>
   ) : null;
 
   if (corruptedState.active) {
     return (
-      <div className="flex min-h-[100dvh] w-full items-center justify-center px-5 py-10">
+      <div className="flex min-h-[100dvh] w-full items-center justify-center px-5 pb-[calc(2.5rem+var(--safe-bottom))] pt-[calc(2.5rem+var(--safe-top))]">
         {exitToastNode}
         <div className="surface-card w-full max-w-[28.75rem] space-y-4 p-5 text-xs md:p-6">
           <div className="flex items-start gap-3">
@@ -1967,7 +1976,7 @@ export default function App() {
       <AchievementToast toast={toastQueue[0] || null} theme={state.theme} />
       {/* Landscape / Tablet / Desktop Left Sidebar (>=768px) */}
       <aside
-        className={`hidden md:sticky md:top-0 md:flex md:h-[100dvh] md:w-[4.75rem] md:shrink-0 md:flex-col md:justify-between md:px-2.5 md:py-5 lg:w-[14.5rem] lg:px-4 ${
+        className={`hidden md:sticky md:top-0 md:flex md:h-[100dvh] md:w-[4.75rem] md:shrink-0 md:flex-col md:justify-between md:px-2.5 md:pb-[calc(1.25rem+var(--safe-bottom))] md:pt-[calc(1.25rem+var(--safe-top))] lg:w-[14.5rem] lg:px-4 ${
           isPrts ? 'md:border-r md:border-line' : 'md:border-r md:border-white/[0.05]'
         } bg-bg/95`}
       >
@@ -2098,8 +2107,39 @@ export default function App() {
       </aside>
 
       {/* Main Column */}
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col md:pt-[var(--safe-top)]">
         {isPrts && <div className="prts-stripe hidden w-full md:block" />}
+        {/* Sticky Minimal Top Header (Mobile & Foldable <768px; >=768px uses left sidebar) */}
+        <header className="top-safe-header sticky top-0 z-20 w-full bg-bg/92 backdrop-blur-md md:hidden">
+          <div className="mx-auto flex w-full max-w-[680px] items-center justify-between px-5 py-3.5">
+            <div className="flex items-center gap-2">
+              {isPrts ? (
+                <>
+                  <RhodesMark size={28} />
+                  <div className="leading-tight">
+                    <div className="meta-label text-xs font-bold tracking-widest text-ink">
+                      RHODES ISLAND<span className="mx-1 text-accent">//</span>PRTS
+                    </div>
+                    <div className="flex items-center gap-1.5 text-[0.625rem] text-ink-muted">
+                      <span className="prts-online" />
+                      罗德岛终端 · 已连接
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <span className="text-sm font-medium tracking-wide text-ink">晚间简报</span>
+              )}
+            </div>
+
+            <ThemeToggle
+              theme={state.theme}
+              onToggle={handleToggleTheme}
+              onSelectTheme={handleSetTheme}
+              compact
+            />
+          </div>
+          {isPrts && <div className="prts-stripe w-full" />}
+        </header>
         {storageWarning && (
           <div className="flex flex-wrap items-center justify-between gap-2 bg-danger/15 px-4 py-2 text-[0.6875rem] text-danger">
             <span>{storageWarning}</span>
@@ -2144,37 +2184,6 @@ export default function App() {
             </div>
           </div>
         )}
-        {/* Sticky Minimal Top Header (Mobile & Foldable <768px; >=768px uses left sidebar) */}
-        <header className="top-safe-header sticky top-0 z-20 w-full bg-bg/92 backdrop-blur-md md:hidden">
-          <div className="mx-auto flex w-full max-w-[680px] items-center justify-between px-5 py-3.5">
-            <div className="flex items-center gap-2">
-              {isPrts ? (
-                <>
-                  <RhodesMark size={28} />
-                  <div className="leading-tight">
-                    <div className="meta-label text-xs font-bold tracking-widest text-ink">
-                      RHODES ISLAND<span className="mx-1 text-accent">//</span>PRTS
-                    </div>
-                    <div className="flex items-center gap-1.5 text-[0.625rem] text-ink-muted">
-                      <span className="prts-online" />
-                      罗德岛终端 · 已连接
-                    </div>
-                  </div>
-                </>
-              ) : (
-                <span className="text-sm font-medium tracking-wide text-ink">晚间简报</span>
-              )}
-            </div>
-
-            <ThemeToggle
-              theme={state.theme}
-              onToggle={handleToggleTheme}
-              onSelectTheme={handleSetTheme}
-              compact
-            />
-          </div>
-          {isPrts && <div className="prts-stripe w-full" />}
-        </header>
 
         {/* Main Content */}
         <main className="mx-auto w-full max-w-[680px] flex-1 md:max-w-[65rem] md:px-3 md:pt-3 lg:px-8 lg:pt-5">

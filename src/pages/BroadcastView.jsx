@@ -564,7 +564,7 @@ export function BroadcastView({
       onChangeAmbientConfig({ enabled: false });
     }
     hapticFlipMute();
-    setTtsNotice('检测到手机屏幕朝下，已平滑淡出并暂停播报与环境音');
+    setTtsNotice('检测到手机倒扣放置，已平滑淡出并暂停播报与环境音');
   }, [speech, ambientOn, onChangeAmbientConfig]);
 
   useFlipToMute({

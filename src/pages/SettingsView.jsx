@@ -829,7 +829,7 @@ export function SettingsView({
               <div>
                 <div className="font-medium text-ink">翻转静音</div>
                 <div className="text-[0.6875rem] text-ink-muted">
-                  {orientationSupported ? '屏幕朝下扣放 1 秒自动暂停' : '当前设备不支持'}
+                  {orientationSupported ? '倒扣放在桌面或床面约 1 秒自动暂停' : '当前设备不支持'}
                 </div>
               </div>
               <button

@@ -75,7 +75,7 @@ export function SideDrawer({ open, onClose, title, subtitle, children }) {
         onClick={isClosing ? undefined : onClose}
       />
       <aside
-        className={`absolute inset-y-0 right-0 flex w-[88%] max-w-[25rem] flex-col bg-card pt-[env(safe-area-inset-top)] md:w-[27.5rem] md:max-w-[29rem] md:shadow-2xl ${
+        className={`absolute inset-y-0 right-0 flex w-[88%] max-w-[25rem] flex-col bg-card pr-[var(--safe-right)] pt-[var(--safe-top)] md:w-[27.5rem] md:max-w-[29rem] md:shadow-2xl ${
           isClosing
             ? 'drawer-panel-closing pointer-events-none'
             : 'drawer-panel pointer-events-auto'
@@ -97,7 +97,7 @@ export function SideDrawer({ open, onClose, title, subtitle, children }) {
             <X className="h-4 w-4" />
           </button>
         </header>
-        <div className="flex-1 overflow-y-auto overscroll-contain px-4 pb-[max(2rem,env(safe-area-inset-bottom))] md:px-6">
+        <div className="flex-1 overflow-y-auto overscroll-none px-4 pb-[max(2rem,var(--safe-bottom))] md:px-6">
           {content.children}
         </div>
       </aside>

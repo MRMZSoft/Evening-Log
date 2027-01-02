@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   evaluateVirtualKeyboardOpen,
   isTextEditableElement,
+  readNativeImeState,
+  resolveVirtualKeyboardOpen,
 } from '../hooks/useVirtualKeyboardOpen';
 
 describe('isTextEditableElement', () => {
@@ -77,5 +79,48 @@ describe('evaluateVirtualKeyboardOpen', () => {
         editableFocused: false,
       })
     ).toBe(false);
+  });
+});
+
+describe('native IME precedence', () => {
+  it('parses documentElement.dataset.nativeIme accurately', () => {
+    expect(readNativeImeState({ documentElement: { dataset: { nativeIme: '1' } } })).toBe(true);
+    expect(readNativeImeState({ documentElement: { dataset: { nativeIme: '0' } } })).toBe(false);
+    expect(readNativeImeState({ documentElement: { dataset: {} } })).toBe(null);
+  });
+
+  it('trusts native OS IME state over focus/height heuristics to prevent intermittent tab leaks', () => {
+    // Even if activeElement momentarily blurred or baseline drifted, native OS says IME is open -> true
+    expect(
+      resolveVirtualKeyboardOpen({
+        nativeImeOpen: true,
+        viewportWidth: 390,
+        currentHeight: 480,
+        baselineHeight: 480,
+        editableFocused: false,
+      })
+    ).toBe(true);
+
+    // When native OS says IME closed -> immediately false
+    expect(
+      resolveVirtualKeyboardOpen({
+        nativeImeOpen: false,
+        viewportWidth: 390,
+        currentHeight: 480,
+        baselineHeight: 844,
+        editableFocused: true,
+      })
+    ).toBe(false);
+
+    // On web (nativeImeOpen = null) -> falls back to viewport heuristic
+    expect(
+      resolveVirtualKeyboardOpen({
+        nativeImeOpen: null,
+        viewportWidth: 390,
+        currentHeight: 480,
+        baselineHeight: 844,
+        editableFocused: true,
+      })
+    ).toBe(true);
   });
 });

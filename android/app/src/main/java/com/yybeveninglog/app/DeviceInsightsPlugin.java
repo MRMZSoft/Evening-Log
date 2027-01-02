@@ -469,6 +469,7 @@ public class DeviceInsightsPlugin extends Plugin {
     private String pendingSaveContent;
     private String pendingSaveFilename;
     private NativeTtsHelper nativeTts;
+    private FlipToMuteHelper flipToMuteHelper;
 
     private static volatile String sPendingWidgetAction = null;
 
@@ -504,8 +505,45 @@ public class DeviceInsightsPlugin extends Plugin {
         return nativeTts;
     }
 
+    private synchronized FlipToMuteHelper getFlipToMuteHelper() {
+        if (flipToMuteHelper == null) {
+            flipToMuteHelper = new FlipToMuteHelper(getContext(), mode -> {
+                JSObject ev = new JSObject();
+                ev.put("mode", mode);
+                notifyListeners("flipToMute", ev, false);
+            });
+        }
+        return flipToMuteHelper;
+    }
+
+    @PluginMethod
+    public void startFlipToMute(PluginCall call) {
+        int holdMs = call.getInt("holdMs", 850);
+        FlipToMuteHelper helper = getFlipToMuteHelper();
+        boolean active = helper.start(holdMs);
+        JSObject ret = new JSObject();
+        ret.put("active", active);
+        ret.put("supported", helper.isSupported());
+        ret.put("hasProximity", helper.hasProximitySensor());
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void stopFlipToMute(PluginCall call) {
+        if (flipToMuteHelper != null) {
+            flipToMuteHelper.stop();
+        }
+        JSObject ret = new JSObject();
+        ret.put("stopped", true);
+        call.resolve(ret);
+    }
+
     @Override
     protected void handleOnDestroy() {
+        if (flipToMuteHelper != null) {
+            flipToMuteHelper.stop();
+            flipToMuteHelper = null;
+        }
         if (nativeTts != null) {
             nativeTts.shutdown();
             nativeTts = null;

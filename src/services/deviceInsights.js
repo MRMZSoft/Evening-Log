@@ -412,3 +412,48 @@ export function onNativeTtsEvent(callback) {
     handle?.remove?.();
   };
 }
+
+// ===== Android 原生「倒扣停止」传感器桥接（距离 + 重力，防躺姿举屏误触发） =====
+
+export async function startNativeFlipToMute({ holdMs = 850 } = {}) {
+  if (!isDeviceInsightsAvailable()) {
+    return { active: false, supported: false, hasProximity: false };
+  }
+  try {
+    const res = await NativeDeviceInsights.startFlipToMute({ holdMs });
+    return {
+      active: Boolean(res?.active),
+      supported: Boolean(res?.supported),
+      hasProximity: Boolean(res?.hasProximity),
+    };
+  } catch {
+    return { active: false, supported: false, hasProximity: false };
+  }
+}
+
+export async function stopNativeFlipToMute() {
+  if (!isDeviceInsightsAvailable()) return { stopped: true };
+  try {
+    return await NativeDeviceInsights.stopFlipToMute();
+  } catch {
+    return { stopped: false };
+  }
+}
+
+export function onNativeFlipToMute(callback) {
+  if (!isDeviceInsightsAvailable()) return () => {};
+  let handle = null;
+  let cancelled = false;
+  NativeDeviceInsights.addListener('flipToMute', (ev) => {
+    if (!cancelled) callback?.(ev || {});
+  })
+    .then((h) => {
+      if (cancelled) h?.remove?.();
+      else handle = h;
+    })
+    .catch(() => {});
+  return () => {
+    cancelled = true;
+    handle?.remove?.();
+  };
+}

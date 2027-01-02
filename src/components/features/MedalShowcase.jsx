@@ -46,7 +46,7 @@ export function MedalInspectModal({ medal, record, stats, medals, theme, onClose
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-5 backdrop-blur-md animate-soft-in"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-5 pb-[calc(1.25rem+var(--safe-bottom))] pt-[calc(1.25rem+var(--safe-top))] backdrop-blur-md animate-soft-in"
       onClick={onClose}
       role="dialog"
       aria-modal="true"

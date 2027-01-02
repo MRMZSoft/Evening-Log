@@ -33,6 +33,13 @@ export function isTextEditableElement(el) {
   return el.isContentEditable === true;
 }
 
+export function readNativeImeState(doc = typeof document !== 'undefined' ? document : null) {
+  const flag = doc?.documentElement?.dataset?.nativeIme;
+  if (flag === '1') return true;
+  if (flag === '0') return false;
+  return null;
+}
+
 export function evaluateVirtualKeyboardOpen({
   viewportWidth,
   currentHeight,
@@ -45,6 +52,28 @@ export function evaluateVirtualKeyboardOpen({
   if (!Number.isFinite(viewportWidth) || viewportWidth >= maxMobileWidth) return false;
   if (!Number.isFinite(currentHeight) || !Number.isFinite(baselineHeight)) return false;
   return baselineHeight - currentHeight >= threshold;
+}
+
+export function resolveVirtualKeyboardOpen({
+  nativeImeOpen = null,
+  viewportWidth,
+  currentHeight,
+  baselineHeight,
+  editableFocused,
+  threshold = KEYBOARD_HEIGHT_DROP_THRESHOLD,
+  maxMobileWidth = MOBILE_KEYBOARD_MAX_WIDTH,
+}) {
+  if (typeof nativeImeOpen === 'boolean') {
+    return nativeImeOpen;
+  }
+  return evaluateVirtualKeyboardOpen({
+    viewportWidth,
+    currentHeight,
+    baselineHeight,
+    editableFocused,
+    threshold,
+    maxMobileWidth,
+  });
 }
 
 function readViewportMetrics() {
@@ -63,37 +92,37 @@ function readViewportMetrics() {
 }
 
 /**
- * Detects an active mobile soft keyboard (both Android Capacitor WebView adjustResize
- * and mobile browsers via visualViewport) so fixed bottom chrome can step aside cleanly.
+ * Detects an active mobile soft keyboard:
+ * - On Android Capacitor APK, trusts the OS WindowInsets IME signal (`data-native-ime` / `native-ime-change`)
+ *   so focus/blur transitions never leave the bottom nav floating above the keyboard.
+ * - On mobile web browsers, falls back to orientation-aware visualViewport height drop detection.
  */
 export function useVirtualKeyboardOpen() {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(() => readNativeImeState() === true);
   const baselineRef = useRef(readViewportMetrics());
-  const lastBlurAtRef = useRef(0);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof document === 'undefined') return undefined;
 
     let blurTimer = null;
 
-    const sync = () => {
+    const sync = (explicitNativeIme = null) => {
+      const nativeImeOpen =
+        typeof explicitNativeIme === 'boolean' ? explicitNativeIme : readNativeImeState(document);
       const metrics = readViewportMetrics();
       const editableFocused = isTextEditableElement(document.activeElement);
       const prev = baselineRef.current;
 
-      if (metrics.orientation !== prev.orientation) {
-        baselineRef.current = metrics;
-      } else if (editableFocused) {
-        if (metrics.height > prev.height) {
-          baselineRef.current = { ...metrics, height: metrics.height };
-        }
-      } else if (Date.now() - lastBlurAtRef.current > 500) {
+      // Only shrink baseline height when orientation or viewport width genuinely changed (e.g. desktop resize);
+      // never shrink baseline due to a delayed keyboard-close animation at the same phone width.
+      if (metrics.orientation !== prev.orientation || Math.abs(metrics.width - prev.width) > 2) {
         baselineRef.current = metrics;
       } else if (metrics.height > prev.height) {
         baselineRef.current = { ...metrics, height: metrics.height };
       }
 
-      const nextOpen = evaluateVirtualKeyboardOpen({
+      const nextOpen = resolveVirtualKeyboardOpen({
+        nativeImeOpen,
         viewportWidth: metrics.width,
         currentHeight: metrics.height,
         baselineHeight: baselineRef.current.height,
@@ -111,27 +140,35 @@ export function useVirtualKeyboardOpen() {
     };
 
     const handleFocusOut = () => {
-      lastBlurAtRef.current = Date.now();
       if (blurTimer) clearTimeout(blurTimer);
-      blurTimer = setTimeout(sync, 0);
+      blurTimer = setTimeout(() => sync(), 0);
     };
 
+    const handleNativeImeChange = (event) => {
+      const detailOpen = event?.detail?.open;
+      sync(typeof detailOpen === 'boolean' ? detailOpen : null);
+    };
+
+    const handleResize = () => sync();
+
     sync();
-    window.addEventListener('resize', sync);
+    window.addEventListener('resize', handleResize);
+    window.addEventListener('native-ime-change', handleNativeImeChange);
     document.addEventListener('focusin', handleFocusIn);
     document.addEventListener('focusout', handleFocusOut);
     const vv = window.visualViewport;
     if (vv) {
-      vv.addEventListener('resize', sync);
+      vv.addEventListener('resize', handleResize);
     }
 
     return () => {
       if (blurTimer) clearTimeout(blurTimer);
-      window.removeEventListener('resize', sync);
+      window.removeEventListener('resize', handleResize);
+      window.removeEventListener('native-ime-change', handleNativeImeChange);
       document.removeEventListener('focusin', handleFocusIn);
       document.removeEventListener('focusout', handleFocusOut);
       if (vv) {
-        vv.removeEventListener('resize', sync);
+        vv.removeEventListener('resize', handleResize);
       }
     };
   }, []);

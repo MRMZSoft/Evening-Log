@@ -11,10 +11,11 @@ export function AchievementToast({ toast, theme }) {
     <div
       role="status"
       aria-live="polite"
-      className="toast-safe-top pointer-events-none fixed left-1/2 z-[70] w-[calc(100%-2rem)] max-w-[26rem] -translate-x-1/2 animate-soft-in"
+      className="toast-safe-top pointer-events-none fixed inset-x-0 z-[70] flex justify-center px-4"
     >
       <div
-        className={`flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs shadow-xl backdrop-blur-md ${
+        key={toast._toastId || `${toast.type}-${toast.medal?.id || ''}`}
+        className={`animate-toast-in flex w-full max-w-[26rem] items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs shadow-xl backdrop-blur-md ${
           isPrts
             ? 'border-accent/40 bg-[#14171C]/95 text-ink'
             : 'border-white/10 bg-[#181A1D]/95 text-ink'

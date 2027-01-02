@@ -2,6 +2,17 @@
 
 All notable changes to **Evening Log (晚间简报)** will be documented in this file.
 
+## [1.1.1] - 2027-01-03
+
+### Changed
+- **Android 真全面屏适配（Edge-to-Edge）**：`MainActivity` 启用透明状态栏与透明导航/手势条（关闭 Android 10+ 强制对比度黑底并开启刘海/挖孔屏延展），系统安全区通过 `--native-safe-top/right/bottom/left` 注入前端，顶栏、底栏、侧边抽屉、引导页、横屏侧边栏与蚀刻章检视弹窗统一避让。
+- **倒扣停止防误触重构**：新增 Android 原生距离 + 重力融合检测器 `FlipToMuteHelper`（仅音频播放时注册监听，零额外权限，已写入 R8 保留规则），结合 `TYPE_PROXIMITY` 贴面遮挡与重力朝下静止稳态区分「躺着举屏玩」与「倒扣放置桌面/床面」；Web / iOS 端升级为「朝上握持上膛 + 严格水平（`|beta|>=166° && |gamma|<=16°`）+ 静止度 + 触屏冷却」状态机。
+
+### Fixed
+- 修复顶部 `AchievementToast` 与底部退出提示把 `-translate-x-1/2` 和 `animate-soft-in` 混在同一节点导致入场偏右跳动抽搐，以及连续通知追加时重置当前 3 秒倒计时的问题。
+- 修复 Android 呼出软键盘时偶发在键盘上方残留底部导航栏的问题：由 `MainActivity` 同步系统级 `data-native-ime` 属性即时隐藏底栏，并加固纯 Web 端视口基准高度防漂移逻辑。
+- 修复 Android WebView 默认 `OVER_SCROLL_ALWAYS` 引起的整屏弹性拉伸滥用（改为 `OVER_SCROLL_NEVER` + `overscroll-behavior: none`），并关闭原生及 CSS 常驻侧边滚动条。
+
 ## [1.1.0] - 2027-01-01
 
 ### Added
@@ -57,7 +68,7 @@ All notable changes to **Evening Log (晚间简报)** will be documented in this
   - Android 端补充 `data_extraction_rules.xml` 与 `backup_rules.xml`，在 Android 12+ 下同步禁止云备份与换机直传导出本地日记与 API Key，并新增 `storageAndSchema.test.js` 单元测试；
   - 最终筛查修复：同步更新 `stateRef.current` 消除本地模拟播报同帧写盘竞态（避免空模板覆盖当日正文）；新增 `persistIdbWhenReady` 与水合合并保护，防止冷启动水合窗口（~10ms）内的极速写入丢盘；`sanitizeBroadcast` 保留 `contextKey` 与 `keywords` 字段，修复刷新后丢失播报过期指纹的问题；
   - 回归修复：修复 `sanitizeAnniversary` 误弃空 `date` 的农历纪念日、丢弃 `lunarYear` 与公历 `null` 误转 `0` 的问题；加固充电提醒「通知使用权」前置校验；恢复备份新增本机胶囊显式保留选项并清理孤儿录音与旧 TTS 缓存；`audioCache` 改为单连接复用、`handleResetAll` 等待 IndexedDB 异步清空；清理全项目 11 条 ESLint hooks 警告，并优化 Tag 工作流对已发布 Release 的和平跳过处理；
-  - Android 键盘输入布局修复：在 `capacitor.config.json` 禁用 Capacitor 9 `SystemBars` 外层 `insetsHandling`（固定 `style: "DARK"`），由 `MainActivity` `contentView` 单一接管系统栏与 IME 安全区并向 WebView 透传清零后的 insets，配合 `adjustResize` 与暗色 `windowBackground` 彻底消除软键盘弹出时双重扣减导致的顶部窄条挤压与大块黑屏；前端同步在移动软键盘弹起时自动隐藏底部固定导航栏并解除抽屉 `100dvh` 高度冲突。
+  - Android 键盘输入布局修复：禁用 Capacitor 9 `SystemBars` 外层 `insetsHandling`，由 `MainActivity` 单一接管 IME 内边距，消除软键盘弹出时双重扣减导致的顶部窄条挤压与大块黑屏，并解除抽屉 `100dvh` 高度冲突。
 
 ## [1.0.1] - 2026-12-30
 

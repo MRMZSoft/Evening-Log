@@ -21,6 +21,7 @@
 -keep class com.yybeveninglog.app.Widget2x2Provider { *; }
 -keep class com.yybeveninglog.app.Widget4x2Provider { *; }
 -keep class com.yybeveninglog.app.NativeTtsHelper { *; }
+-keep class com.yybeveninglog.app.FlipToMuteHelper { *; }
 
 # Uncomment this to preserve the line number information for
 # debugging stack traces.
