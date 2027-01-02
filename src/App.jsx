@@ -40,6 +40,7 @@ import {
   checkUsagePermission,
   clearNativeDeviceData,
   exitNativeApp,
+  getNativeWindowInsets,
   getTodaySongs,
   getTodayUsageStats,
   isDeviceInsightsAvailable,
@@ -53,6 +54,8 @@ import {
 import { AudioProvider } from './contexts/AudioContext';
 import { useBackHandler } from './hooks/useBackHandler';
 import { useVirtualKeyboardOpen } from './hooks/useVirtualKeyboardOpen';
+import { useElasticOverscroll } from './hooks/useElasticOverscroll';
+import { SubtleScrollIndicator } from '@/components/ui/SubtleScrollIndicator';
 import {
   attachWebBackBridge,
   BACK_PRIORITY,
@@ -1561,6 +1564,43 @@ export default function App() {
   const isMainShellActive = state.onboardingCompleted && !corruptedState.active;
   const isEditingPastDate = isMainShellActive && activeTab === 'record' && editingDate !== todayKey;
   const virtualKeyboardOpen = useVirtualKeyboardOpen();
+  const mainContentRef = useRef(null);
+
+  useElasticOverscroll({
+    contentRef: mainContentRef,
+    enabled: isMainShellActive,
+  });
+
+  // Android 真全面屏安全区与 IME 主动拉取同步，防止冷启动首帧早于原生 push
+  useEffect(() => {
+    if (!isDeviceInsightsAvailable() || typeof document === 'undefined') return undefined;
+    let cancelled = false;
+    const syncNativeInsets = async () => {
+      const insets = await getNativeWindowInsets();
+      if (cancelled || !insets) return;
+      const root = document.documentElement;
+      if (!root) return;
+      root.style.setProperty('--native-safe-top', `${insets.top}px`);
+      root.style.setProperty('--native-safe-right', `${insets.right}px`);
+      root.style.setProperty('--native-safe-bottom', `${insets.bottom}px`);
+      root.style.setProperty('--native-safe-left', `${insets.left}px`);
+      root.dataset.nativeIme = insets.imeVisible ? '1' : '0';
+      window.dispatchEvent(
+        new CustomEvent('native-ime-change', {
+          detail: { open: insets.imeVisible },
+        })
+      );
+    };
+    syncNativeInsets();
+    const onVis = () => {
+      if (document.visibilityState === 'visible') syncNativeInsets();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, []);
 
   useBackHandler(isEditingPastDate, handleBackFromPastDate, {
     priority: BACK_PRIORITY.SUBVIEW,
@@ -1863,7 +1903,8 @@ export default function App() {
   if (corruptedState.active) {
     return (
       <div className="flex min-h-[100dvh] w-full items-center justify-center px-5 pb-[calc(2.5rem+var(--safe-bottom))] pt-[calc(2.5rem+var(--safe-top))]">
-        {exitToastNode}
+        <SubtleScrollIndicator className="fixed bottom-[calc(4.75rem+var(--safe-bottom))] right-[3px] top-[calc(var(--safe-top)+4.25rem)] md:bottom-3 md:top-3" />
+      {exitToastNode}
         <div className="surface-card w-full max-w-[28.75rem] space-y-4 p-5 text-xs md:p-6">
           <div className="flex items-start gap-3">
             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-danger" />
@@ -1920,7 +1961,8 @@ export default function App() {
   if (!state.onboardingCompleted) {
     return (
       <div>
-        {exitToastNode}
+        <SubtleScrollIndicator className="fixed bottom-[calc(4.75rem+var(--safe-bottom))] right-[3px] top-[calc(var(--safe-top)+4.25rem)] md:bottom-3 md:top-3" />
+      {exitToastNode}
         <OnboardingWizard
           theme={state.theme}
           userName={state.userName}
@@ -2186,7 +2228,10 @@ export default function App() {
         )}
 
         {/* Main Content */}
-        <main className="mx-auto w-full max-w-[680px] flex-1 md:max-w-[65rem] md:px-3 md:pt-3 lg:px-8 lg:pt-5">
+        <main
+          ref={mainContentRef}
+          className="mx-auto w-full max-w-[680px] flex-1 md:max-w-[65rem] md:px-3 md:pt-3 lg:px-8 lg:pt-5"
+        >
         {medalDevOpen && (
           <DevLabView
             theme={state.theme}
@@ -2472,6 +2517,7 @@ export default function App() {
           })}
         </div>
       </nav>
+      <SubtleScrollIndicator className="fixed bottom-[calc(4.75rem+var(--safe-bottom))] right-[3px] top-[calc(var(--safe-top)+4.25rem)] md:bottom-3 md:top-3" />
       {exitToastNode}
     </div>
     </AudioProvider>

@@ -23,7 +23,11 @@ import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.text.TextUtils;
+import android.view.View;
 import androidx.activity.result.ActivityResult;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -975,6 +979,58 @@ public class DeviceInsightsPlugin extends Plugin {
         }
         notifyListeners("backButton", new JSObject(), false);
         return true;
+    }
+
+    @PluginMethod
+    public void getWindowInsets(PluginCall call) {
+        JSObject ret = new JSObject();
+        Activity activity = getActivity();
+        if (activity == null || activity.getWindow() == null) {
+            ret.put("top", 0);
+            ret.put("right", 0);
+            ret.put("bottom", 0);
+            ret.put("left", 0);
+            ret.put("imeVisible", false);
+            call.resolve(ret);
+            return;
+        }
+        activity.runOnUiThread(() -> {
+            View decor = activity.getWindow().getDecorView();
+            WindowInsetsCompat rootInsets = ViewCompat.getRootWindowInsets(decor);
+            float density = activity.getResources().getDisplayMetrics().density;
+            if (density <= 0f) density = 1f;
+
+            int top = 0;
+            int right = 0;
+            int bottom = 0;
+            int left = 0;
+            boolean imeVisible = false;
+
+            if (rootInsets != null) {
+                Insets bars = rootInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
+                );
+                Insets ime = rootInsets.getInsets(WindowInsetsCompat.Type.ime());
+                imeVisible = rootInsets.isVisible(WindowInsetsCompat.Type.ime()) && ime.bottom > 0;
+                top = MainActivity.toCssPixels(bars.top, density);
+                right = MainActivity.toCssPixels(bars.right, density);
+                bottom = imeVisible ? 0 : MainActivity.toCssPixels(bars.bottom, density);
+                left = MainActivity.toCssPixels(bars.left, density);
+            } else {
+                // 极早冷启动兜底：回退读取系统 status_bar_height 资源
+                int resId = activity.getResources().getIdentifier("status_bar_height", "dimen", "android");
+                if (resId > 0) {
+                    top = MainActivity.toCssPixels(activity.getResources().getDimensionPixelSize(resId), density);
+                }
+            }
+
+            ret.put("top", top);
+            ret.put("right", right);
+            ret.put("bottom", bottom);
+            ret.put("left", left);
+            ret.put("imeVisible", imeVisible);
+            call.resolve(ret);
+        });
     }
 
     @PluginMethod

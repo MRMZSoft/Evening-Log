@@ -1,6 +1,7 @@
 package com.yybeveninglog.app;
 
 import android.content.Intent;
+import android.content.pm.PackageInfo;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
@@ -13,13 +14,21 @@ import androidx.activity.OnBackPressedCallback;
 import androidx.activity.SystemBarStyle;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.PluginHandle;
 import com.getcapacitor.WebViewListener;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class MainActivity extends BridgeActivity {
+
+    // Chromium 140+ 原生修复了 Edge-to-Edge 下 env(safe-area-inset-*) 的实时透传（crbug/40699457）
+    private static final int WEBVIEW_SAFE_AREA_PASSTHROUGH_MIN = 140;
+    private static final Pattern MAJOR_VERSION_PATTERN = Pattern.compile("\\d+");
 
     private int lastSafeTopCss = 0;
     private int lastSafeRightCss = 0;
@@ -37,8 +46,8 @@ public class MainActivity extends BridgeActivity {
         // 冷启动时捕获来自桌面小组件或充电通知的直达动作（避免旋转屏幕重复触发）
         captureLaunchIntentAction(getIntent(), false);
 
-        // 真全面屏 Edge-to-Edge：状态栏与底部导航/手势条全透明 + 浅色系统图标，
-        // 关闭系统强制半透明黑底对比层，并允许内容延展到刘海/挖孔屏区域
+        // 参考 PiliPlus / Material 3 真全面屏配置：
+        // 透明状态栏与透明导航/手势条 + 浅色系统图标 + 关闭强制对比度黑底 + 刘海/挖孔屏延展
         int darkBgColor = Color.parseColor("#101113");
         EdgeToEdge.enable(
             this,
@@ -58,75 +67,89 @@ public class MainActivity extends BridgeActivity {
             getWindow().setAttributes(lp);
         }
 
-        // 兜底清除 DecorView 上任何外层 inset 监听与 padding（配合 capacitor.config.json 中
-        // SystemBars.insetsHandling="disable"），彻底避免与 contentView 双重扣减软键盘高度
+        // 明确保持浅色状态栏/导航栏图标（适配暗色 UI，不受系统日间模式影响）
         View decorView = getWindow().getDecorView();
         decorView.setBackgroundColor(darkBgColor);
-        ViewCompat.setOnApplyWindowInsetsListener(decorView, null);
-        decorView.setPadding(0, 0, 0, 0);
+        WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), decorView);
+        if (controller != null) {
+            controller.setAppearanceLightStatusBars(false);
+            controller.setAppearanceLightNavigationBars(false);
+        }
 
-        // 全面屏安全区与输入法统一编排：
-        // - 系统栏与刘海区域由 WebView 全屏延展渲染，精确安全区以 CSS 变量（--native-safe-*）注入前端避让
-        // - contentView 仅在软键盘可见时垫高 ime.bottom（且仅此一层），同步 data-native-ime 彻底消除底栏偶发残留
-        // - 向 WebView 返回清零后的 insets，避免返回 CONSUMED 导致安全区不刷新，同时防止 WebView 139+ 二次缩放
+        // 确保 contentView 不残留额外 padding 或竞争监听
         View contentView = findViewById(android.R.id.content);
         if (contentView != null) {
             contentView.setBackgroundColor(darkBgColor);
-            ViewCompat.setOnApplyWindowInsetsListener(contentView, (v, windowInsets) -> {
-                Insets bars = windowInsets.getInsets(
-                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
-                );
-                Insets ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
-                boolean imeVisible =
-                    windowInsets.isVisible(WindowInsetsCompat.Type.ime()) && ime.bottom > 0;
-
-                v.setPadding(0, 0, 0, imeVisible ? ime.bottom : 0);
-
-                float density = getResources().getDisplayMetrics().density;
-                if (density <= 0f) {
-                    density = 1f;
-                }
-                int topCss = toCssPixels(bars.top, density);
-                int rightCss = toCssPixels(bars.right, density);
-                int bottomCss = imeVisible ? 0 : toCssPixels(bars.bottom, density);
-                int leftCss = toCssPixels(bars.left, density);
-                int imeCss = imeVisible ? toCssPixels(ime.bottom, density) : 0;
-
-                boolean changed =
-                    !hasNativeInsetsSnapshot ||
-                    topCss != lastSafeTopCss ||
-                    rightCss != lastSafeRightCss ||
-                    bottomCss != lastSafeBottomCss ||
-                    leftCss != lastSafeLeftCss ||
-                    imeVisible != lastImeVisible ||
-                    imeCss != lastImeHeightCss;
-
-                lastSafeTopCss = topCss;
-                lastSafeRightCss = rightCss;
-                lastSafeBottomCss = bottomCss;
-                lastSafeLeftCss = leftCss;
-                lastImeVisible = imeVisible;
-                lastImeHeightCss = imeCss;
-                hasNativeInsetsSnapshot = true;
-
-                if (changed) {
-                    pushNativeInsetsToWebView();
-                }
-
-                return new WindowInsetsCompat.Builder(windowInsets)
-                    .setInsets(
-                        WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout(),
-                        Insets.NONE
-                    )
-                    .setInsets(WindowInsetsCompat.Type.ime(), Insets.NONE)
-                    .setVisible(WindowInsetsCompat.Type.ime(), false)
-                    .build();
-            });
-            ViewCompat.requestApplyInsets(contentView);
+            ViewCompat.setOnApplyWindowInsetsListener(contentView, null);
+            contentView.setPadding(0, 0, 0, 0);
         }
 
+        final boolean passthroughSafeArea = getWebViewMajorVersion() >= WEBVIEW_SAFE_AREA_PASSTHROUGH_MIN;
+
+        // 在 DecorView 单一接管 WindowInsets（配合 capacitor.config.json 中 SystemBars.insetsHandling="disable"）：
+        // 1) 仅在软键盘弹出时垫高 ime.bottom（且仅此一层，杜绝双倍扣减与底部黑边）
+        // 2) WebView 140+ 原样透传 systemBars|displayCutout，让 env(safe-area-inset-*) 首帧零竞态生效
+        // 3) 同时向前端同步 --native-safe-* 与 data-native-ime，前端用 max(env(...), var(--native-safe-*)) 合并兜底
+        // 4) 始终将 Type.ime() 清零后向下传递，防止 WebView 139+ 二次收缩可视视口
+        ViewCompat.setOnApplyWindowInsetsListener(decorView, (v, windowInsets) -> {
+            Insets bars = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
+            );
+            Insets ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
+            boolean imeVisible =
+                windowInsets.isVisible(WindowInsetsCompat.Type.ime()) && ime.bottom > 0;
+
+            v.setPadding(0, 0, 0, imeVisible ? ime.bottom : 0);
+
+            float density = getResources().getDisplayMetrics().density;
+            if (density <= 0f) {
+                density = 1f;
+            }
+            int topCss = toCssPixels(bars.top, density);
+            int rightCss = toCssPixels(bars.right, density);
+            int bottomCss = imeVisible ? 0 : toCssPixels(bars.bottom, density);
+            int leftCss = toCssPixels(bars.left, density);
+            int imeCss = imeVisible ? toCssPixels(ime.bottom, density) : 0;
+
+            boolean changed =
+                !hasNativeInsetsSnapshot ||
+                topCss != lastSafeTopCss ||
+                rightCss != lastSafeRightCss ||
+                bottomCss != lastSafeBottomCss ||
+                leftCss != lastSafeLeftCss ||
+                imeVisible != lastImeVisible ||
+                imeCss != lastImeHeightCss;
+
+            lastSafeTopCss = topCss;
+            lastSafeRightCss = rightCss;
+            lastSafeBottomCss = bottomCss;
+            lastSafeLeftCss = leftCss;
+            lastImeVisible = imeVisible;
+            lastImeHeightCss = imeCss;
+            hasNativeInsetsSnapshot = true;
+
+            if (changed) {
+                pushNativeInsetsToWebView();
+            }
+
+            Insets childBars = passthroughSafeArea
+                ? Insets.of(bars.left, bars.top, bars.right, imeVisible ? 0 : bars.bottom)
+                : Insets.NONE;
+
+            return new WindowInsetsCompat.Builder(windowInsets)
+                .setInsets(
+                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout(),
+                    childBars
+                )
+                .setInsets(WindowInsetsCompat.Type.ime(), Insets.NONE)
+                .setVisible(WindowInsetsCompat.Type.ime(), false)
+                .build();
+        });
+        decorView.post(() -> ViewCompat.requestApplyInsets(decorView));
+
         // 语音时光胶囊：放行 WebView 内 MediaRecorder / getUserMedia 的麦克风请求
-        // 同时关闭 WebView 的强制手势播放限制、原生弹性拉伸（overscroll bounce）与原生侧边滚动条
+        // 同时关闭 WebView 的强制手势播放限制、整屏拉伸 bounce（由前端内容区实现克制阻尼微弹，顶/底栏不变形）
+        // 以及原生系统滚动条（由前端 2.5px 悬浮淡隐滚动条替代）
         if (getBridge() != null && getBridge().getWebView() != null) {
             WebView webView = getBridge().getWebView();
             webView.getSettings().setMediaPlaybackRequiresUserGesture(false);
@@ -136,11 +159,11 @@ public class MainActivity extends BridgeActivity {
             webView.setScrollBarStyle(View.SCROLLBARS_INSIDE_OVERLAY);
             webView.setWebChromeClient(new VoiceCapsuleWebChromeClient(getBridge()));
 
-            // 页面首帧提交与加载完成时重注一次原生安全区与 IME 状态，避免冷启动时序丢失
             getBridge().addWebViewListener(new WebViewListener() {
                 @Override
                 public void onPageCommitVisible(WebView view, String url) {
                     super.onPageCommitVisible(view, url);
+                    ViewCompat.requestApplyInsets(decorView);
                     if (hasNativeInsetsSnapshot) {
                         pushNativeInsetsToWebView();
                     }
@@ -149,10 +172,9 @@ public class MainActivity extends BridgeActivity {
                 @Override
                 public void onPageLoaded(WebView view) {
                     super.onPageLoaded(view);
+                    ViewCompat.requestApplyInsets(decorView);
                     if (hasNativeInsetsSnapshot) {
                         pushNativeInsetsToWebView();
-                    } else if (contentView != null) {
-                        ViewCompat.requestApplyInsets(contentView);
                     }
                 }
             });
@@ -180,16 +202,29 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onResume() {
         super.onResume();
-        View contentView = findViewById(android.R.id.content);
-        if (contentView != null) {
-            ViewCompat.requestApplyInsets(contentView);
-        }
+        View decorView = getWindow().getDecorView();
+        decorView.post(() -> ViewCompat.requestApplyInsets(decorView));
         if (hasNativeInsetsSnapshot) {
             pushNativeInsetsToWebView();
         }
     }
 
-    private static int toCssPixels(int insetPx, float density) {
+    private int getWebViewMajorVersion() {
+        try {
+            PackageInfo info = WebView.getCurrentWebViewPackage();
+            if (info == null || TextUtils.isEmpty(info.versionName)) {
+                return 0;
+            }
+            Matcher matcher = MAJOR_VERSION_PATTERN.matcher(info.versionName);
+            if (matcher.find()) {
+                return Integer.parseInt(matcher.group());
+            }
+        } catch (Exception ignored) {
+        }
+        return 0;
+    }
+
+    static int toCssPixels(int insetPx, float density) {
         if (insetPx <= 0) return 0;
         return (int) Math.ceil(insetPx / density);
     }

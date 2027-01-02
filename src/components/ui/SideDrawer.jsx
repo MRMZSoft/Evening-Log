@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { useBackHandler } from '@/hooks/useBackHandler';
+import { useElasticOverscroll } from '@/hooks/useElasticOverscroll';
+import { SubtleScrollIndicator } from '@/components/ui/SubtleScrollIndicator';
 import { BACK_PRIORITY, isTopBackHandler } from '@/utils/backNavigation';
 
 let openDrawerCount = 0;
@@ -11,8 +13,16 @@ const EXIT_DURATION_MS = 190;
 
 export function SideDrawer({ open, onClose, title, subtitle, children }) {
   const [rendered, setRendered] = useState(open);
+  const bodyScrollRef = useRef(null);
+  const bodyContentRef = useRef(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+
+  useElasticOverscroll({
+    contentRef: bodyContentRef,
+    scrollerRef: bodyScrollRef,
+    enabled: open,
+  });
 
   // Keep the last open snapshot while sliding out so drawers whose parent clears state on close
   // (e.g. pendingDeleteItem / selectedDate) do not flash empty during the exit animation.
@@ -65,7 +75,10 @@ export function SideDrawer({ open, onClose, title, subtitle, children }) {
   const content = open ? { title, subtitle, children } : snapshotRef.current;
 
   return createPortal(
-    <div className="pointer-events-none fixed inset-0 z-50 w-full overflow-clip">
+    <div
+      data-side-drawer="true"
+      className="pointer-events-none fixed inset-0 z-50 w-full overflow-clip"
+    >
       <div
         className={`absolute inset-0 bg-black/55 ${
           isClosing
@@ -97,8 +110,17 @@ export function SideDrawer({ open, onClose, title, subtitle, children }) {
             <X className="h-4 w-4" />
           </button>
         </header>
-        <div className="flex-1 overflow-y-auto overscroll-none px-4 pb-[max(2rem,var(--safe-bottom))] md:px-6">
-          {content.children}
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <div
+            ref={bodyScrollRef}
+            className="flex-1 overflow-y-auto overscroll-none px-4 pb-[max(2rem,var(--safe-bottom))] md:px-6"
+          >
+            <div ref={bodyContentRef}>{content.children}</div>
+          </div>
+          <SubtleScrollIndicator
+            scrollerRef={bodyScrollRef}
+            className="absolute bottom-[max(1rem,var(--safe-bottom))] right-[3px] top-1"
+          />
         </div>
       </aside>
     </div>,

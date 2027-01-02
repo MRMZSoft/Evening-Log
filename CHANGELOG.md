@@ -5,13 +5,13 @@ All notable changes to **Evening Log (晚间简报)** will be documented in this
 ## [1.1.1] - 2027-01-03
 
 ### Changed
-- **Android 真全面屏适配（Edge-to-Edge）**：`MainActivity` 启用透明状态栏与透明导航/手势条（关闭 Android 10+ 强制对比度黑底并开启刘海/挖孔屏延展），系统安全区通过 `--native-safe-top/right/bottom/left` 注入前端，顶栏、底栏、侧边抽屉、引导页、横屏侧边栏与蚀刻章检视弹窗统一避让。
-- **倒扣停止防误触重构**：新增 Android 原生距离 + 重力融合检测器 `FlipToMuteHelper`（仅音频播放时注册监听，零额外权限，已写入 R8 保留规则），结合 `TYPE_PROXIMITY` 贴面遮挡与重力朝下静止稳态区分「躺着举屏玩」与「倒扣放置桌面/床面」；Web / iOS 端升级为「朝上握持上膛 + 严格水平（`|beta|>=166° && |gamma|<=16°`）+ 静止度 + 触屏冷却」状态机。
+- **Android 全面屏适配**：透明状态栏与手势条，适配刘海/挖孔屏与全站安全区避让。
+- **滚动与滚动条优化**：顶栏与底栏保持固定不变形，内容区与抽屉改为克制阻尼回弹；换用 2.5px 自动淡隐悬浮滚动条。
+- **倒扣停止防误触**：Android 端改用距离 + 重力融合判定，区分躺姿举屏与倒扣放平；Web / iOS 端补齐平放静止与触屏冷却校验。
 
 ### Fixed
-- 修复顶部 `AchievementToast` 与底部退出提示把 `-translate-x-1/2` 和 `animate-soft-in` 混在同一节点导致入场偏右跳动抽搐，以及连续通知追加时重置当前 3 秒倒计时的问题。
-- 修复 Android 呼出软键盘时偶发在键盘上方残留底部导航栏的问题：由 `MainActivity` 同步系统级 `data-native-ime` 属性即时隐藏底栏，并加固纯 Web 端视口基准高度防漂移逻辑。
-- 修复 Android WebView 默认 `OVER_SCROLL_ALWAYS` 引起的整屏弹性拉伸滥用（改为 `OVER_SCROLL_NEVER` + `overscroll-behavior: none`），并关闭原生及 CSS 常驻侧边滚动条。
+- 修复顶部通知与底部退出提示入场偏移抽搐，以及连续通知重置倒计时的问题。
+- 修复 Android 呼出软键盘时偶发在键盘上方残留底部导航栏的问题。
 
 ## [1.1.0] - 2027-01-01
 

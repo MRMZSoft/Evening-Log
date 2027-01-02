@@ -457,3 +457,22 @@ export function onNativeFlipToMute(callback) {
     handle?.remove?.();
   };
 }
+
+// ===== Android 全面屏安全区与 IME 状态主动拉取（防止冷启动早期推送时序丢失） =====
+
+export async function getNativeWindowInsets() {
+  if (!isDeviceInsightsAvailable()) return null;
+  try {
+    const res = await NativeDeviceInsights.getWindowInsets();
+    if (!res) return null;
+    return {
+      top: Math.max(0, Number(res.top) || 0),
+      right: Math.max(0, Number(res.right) || 0),
+      bottom: Math.max(0, Number(res.bottom) || 0),
+      left: Math.max(0, Number(res.left) || 0),
+      imeVisible: Boolean(res.imeVisible),
+    };
+  } catch {
+    return null;
+  }
+}

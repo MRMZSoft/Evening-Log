@@ -10,10 +10,10 @@
 
 :root,
 [data-theme='minimal'] {
-  --safe-top: var(--native-safe-top, env(safe-area-inset-top, 0px));
-  --safe-right: var(--native-safe-right, env(safe-area-inset-right, 0px));
-  --safe-bottom: var(--native-safe-bottom, env(safe-area-inset-bottom, 0px));
-  --safe-left: var(--native-safe-left, env(safe-area-inset-left, 0px));
+  --safe-top: max(env(safe-area-inset-top, 0px), var(--native-safe-top, 0px));
+  --safe-right: max(env(safe-area-inset-right, 0px), var(--native-safe-right, 0px));
+  --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--native-safe-bottom, 0px));
+  --safe-left: max(env(safe-area-inset-left, 0px), var(--native-safe-left, 0px));
   --bg: #101113;
   --bg-rgb: 16 17 19;
   --bg-outer: #0a0b0c;
@@ -418,7 +418,7 @@ html[data-native-ime='1'] .bottom-safe-nav {
   transform: scaleY(0.28);
 }
 
-/* Hide intrusive side scrollbars while preserving smooth wheel/touch scrolling */
+/* Suppress bulky native scrollbars; sleek auto-fading overlay thumb is rendered by SubtleScrollIndicator */
 html,
 body,
 * {
@@ -432,11 +432,20 @@ body,
   height: 0;
 }
 
-/* Fade-in transition */
+.subtle-scroll-thumb {
+  background-color: rgba(226, 228, 233, 0.24);
+  will-change: transform, opacity;
+}
+
+[data-theme='prts'] .subtle-scroll-thumb {
+  background-color: rgba(179, 206, 222, 0.28);
+}
+
+/* Fluid page & control fade-in transition */
 @keyframes soft-in {
   from {
     opacity: 0;
-    transform: translate3d(0, 6px, 0);
+    transform: translate3d(0, 8px, 0);
   }
   to {
     opacity: 1;
@@ -445,7 +454,7 @@ body,
 }
 
 .animate-soft-in {
-  animation: soft-in 0.22s ease-out both;
+  animation: soft-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes toast-in {
