@@ -49,9 +49,9 @@ Read [release-template.md](./references/release-template.md) when drafting GitHu
 ## 4. Web Deployment (`https://log.mrmzsoft.dev/`)
 
 - Canonical web URL is `https://log.mrmzsoft.dev/` (legacy `sslip.io` is retired; never reintroduce it).
-- Host: `my-vps`, Caddy config: `/etc/caddy/evening-diary-broadcast.caddy`, web root: `/var/www/evening-diary-broadcast`.
+- Host: `my-vps`, Caddy config: `/etc/caddy/evening-log.caddy`, web root: `/var/www/evening-log`.
 - Deploy steps:
   1. Ensure fresh `npm run build` has generated `dist/`.
-  2. Pack `dist/` with `tar -czf`, `scp` to `my-vps:/tmp/`, extract to a clean temp dir, and sync with `rsync -a --delete /tmp/evening-log-stage/ /var/www/evening-diary-broadcast/` (then remove temp files).
+  2. Pack `dist/` with `tar -czf`, `scp` to `my-vps:/tmp/`, extract to a clean temp dir, and sync with `rsync -a --delete /tmp/evening-log-stage/ /var/www/evening-log/` (then remove temp files).
   3. Verify `HTTP/2 200` on `/`, `/sw.js`, the new hashed `/assets/index-*.js`, and `/audio/bgm_lifeflow.mp3` via `curl -skI --resolve log.mrmzsoft.dev:443:127.0.0.1`.
   4. Verify GitHub repository Website (`homepageUrl`) stays `https://log.mrmzsoft.dev/`.

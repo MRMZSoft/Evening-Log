@@ -4,7 +4,7 @@ import { parseBackupJson } from '@/utils/exportData';
 describe('exportData.parseBackupJson', () => {
   it('parses v2 wrapped backup and preserves provider keys and achievements', () => {
     const raw = JSON.stringify({
-      app: 'evening-diary-broadcast',
+      app: 'evening-log',
       backupVersion: 2,
       exportedAt: '2027-01-01T10:00:00.000Z',
       data: {

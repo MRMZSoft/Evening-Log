@@ -99,7 +99,7 @@ export async function exportEntriesToMarkdown(entries = {}, userName = '') {
 // 完整 JSON 备份导出（可选是否包含 API Key）
 export async function exportFullBackupJson(state, { includeApiKeys = false } = {}) {
   const payload = {
-    app: 'evening-diary-broadcast',
+    app: 'evening-log',
     backupVersion: 3,
     schemaVersion: CURRENT_SCHEMA_VERSION,
     exportedAt: new Date().toISOString(),

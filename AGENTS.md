@@ -1,7 +1,7 @@
 # Evening Log Workspace Rules
 
 Repository: `MRMZSoft/Evening-Log` (co-maintained by `yyb82` and `MRMZ` using Antigravity).
-Web production URL: `https://log.mrmzsoft.dev/` (`my-vps:/var/www/evening-diary-broadcast`).
+Web production URL: `https://log.mrmzsoft.dev/` (`my-vps:/var/www/evening-log`).
 
 ## Collaboration & Anti-Collision
 
