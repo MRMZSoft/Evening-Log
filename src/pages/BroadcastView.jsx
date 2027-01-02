@@ -1,32 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertCircle,
   Brain,
   CalendarClock,
-  Check,
   ChevronDown,
   CloudRain,
-  Copy,
   Database,
   Hourglass,
   Loader2,
-  Lock,
-  Music,
-  Pause,
-  Play,
-  Radio,
-  RefreshCw,
-  Settings,
-  Ship,
   Sparkles,
-  Square,
-  Timer,
-  Volume2,
-  VolumeX,
-  Waves,
 } from 'lucide-react';
-import { UNLOCKABLE_BGMS } from '@/data/medals';
-import { isBgmUnlocked } from '@/utils/achievementEngine';
 import {
   extractMemoryWithApi,
   generateBroadcastWithApi,
@@ -58,34 +40,9 @@ import { hapticFlipMute, hapticTap } from '../utils/haptics';
 import { Avatar } from '@/components/ui/Avatar';
 import { Collapsible } from '@/components/ui/Collapsible';
 import { TodayTasksPrompt } from '@/components/features/TodayTasksPrompt';
+import { BroadcastPlayerCard } from '@/components/features/BroadcastPlayerCard';
+import { AmbientMixerPanel } from '@/components/features/AmbientMixerPanel';
 import { formatDateDisplay, formatTimeShort, getTodayKey, parseDateKey } from '@/utils/date';
-
-const SPEED_PRESETS = [0.75, 0.9, 1.0, 1.15, 1.35];
-
-const AMBIENT_OPTIONS = [
-  { id: 'rain', label: '雨声', icon: CloudRain },
-  { id: 'bridge', label: '舰桥引擎', icon: Ship },
-  { id: 'radio', label: '电台底噪', icon: Radio },
-];
-
-const EASTER_EGG_AMBIENT = {
-  id: 'rhodes-bgm',
-  label: '罗德岛伴你前行',
-  icon: Music,
-};
-
-const TIMER_OPTIONS = [
-  { value: 0, label: '常开' },
-  { value: 5, label: '5m' },
-  { value: 15, label: '15m' },
-  { value: 30, label: '30m' },
-];
-
-function formatCountdown(sec) {
-  const m = Math.floor(sec / 60);
-  const s = sec % 60;
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-}
 
 export function BroadcastView({
   theme,
@@ -144,7 +101,6 @@ export function BroadcastView({
   const [cachedIds, setCachedIds] = useState(() => new Set());
   const [weatherLoading, setWeatherLoading] = useState(false);
   const [contextExpanded, setContextExpanded] = useState(false);
-  const [ambientExpanded, setAmbientExpanded] = useState(false);
   const mockVariantRef = useRef(0);
 
   const activeBroadcast = useMemo(() => {
@@ -606,14 +562,6 @@ export function BroadcastView({
     onStop: activeBroadcast ? () => stopAllAudio({ keepAmbient: true }) : null,
   });
 
-  const currentAmbientLabel = (() => {
-    const t = ambientConfig?.type || 'rain';
-    if (t === EASTER_EGG_AMBIENT.id) return EASTER_EGG_AMBIENT.label;
-    const unlockable = UNLOCKABLE_BGMS.find((b) => b.id === t);
-    if (unlockable) return isPrts ? unlockable.title : unlockable.minimalTitle || unlockable.title;
-    return AMBIENT_OPTIONS.find((o) => o.id === t)?.label || '雨声';
-  })();
-
   const nearestAnniversary = calendarEvents.find((e) => e.kind === 'anniversary') || null;
   const contextSummaryParts = [
     `${statusLabel} ${entry.statusValue}/${max}`,
@@ -812,489 +760,47 @@ export function BroadcastView({
       </section>
 
         {/* Primary Left Column on Wide: Notices + Broadcast Script & TTS Player */}
-        <div className="space-y-4 md:col-start-1 md:row-start-1 md:row-span-4 md:self-start">
-          {/* Compact No API Key strip */}
-          {!hasApiKey && (
-            <div className="flex items-center justify-between gap-2 rounded-2xl bg-card px-4 py-2.5 text-xs">
-              <span className="text-ink-secondary">未配置模型 API，当前使用本地模拟</span>
-              <button
-                type="button"
-                onClick={onGoSettings}
-                className="inline-flex shrink-0 items-center gap-1 text-accent hover:underline"
-              >
-                <Settings className="h-3.5 w-3.5" />
-                <span>去配置</span>
-              </button>
-            </div>
-          )}
-
-          {/* Error banner */}
-          {error && (
-            <div className="surface-card space-y-2.5 border-danger/40 p-4 text-xs">
-              <div className="flex items-start gap-2 text-danger">
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                <span className="leading-relaxed">{error}</span>
-              </div>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleGenerate(true)}
-                  className="theme-btn-ghost px-3 py-1.5 text-[0.6875rem]"
-                >
-                  本地模拟测试
-                </button>
-                <button
-                  type="button"
-                  onClick={onGoSettings}
-                  className="px-2 py-1.5 text-[0.6875rem] text-ink-muted hover:text-ink"
-                >
-                  检查设置
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Primary Centerpiece: Broadcast Script & TTS Player */}
-          {activeBroadcast ? (
-        <section className="surface-card space-y-4 p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span
-                className={`meta-label rounded-md px-1.5 py-0.5 text-[0.625rem] ${
-                  activeBroadcast.source === 'api'
-                    ? 'bg-accent-soft text-accent'
-                    : 'bg-card-elevated text-ink-secondary'
-                }`}
-              >
-                {activeBroadcast.source === 'api' ? 'AI' : '模拟'}
-              </span>
-              {activeIsCached && (
-                <span className="inline-flex items-center gap-1 rounded-md bg-ok/15 px-1.5 py-0.5 text-[0.625rem] text-ok">
-                  <Database className="h-2.5 w-2.5" />
-                  已缓存
-                </span>
-              )}
-              <span className="text-xs text-ink-secondary">{activeBroadcast.personaName}</span>
-            </div>
-            <span className="metric-num text-[0.6875rem] text-ink-muted">
-              {activeBroadcast.date === todayKey ? '今天' : activeBroadcast.date.slice(5)}{' '}
-              {formatTimeShort(activeBroadcast.createdAt)} · {activeBroadcast.text.length}字
-            </span>
-          </div>
-
-          {isOutdatedBroadcast && (
-            <div className="flex items-center justify-between gap-2 rounded-xl bg-accent-soft px-3 py-2 text-[0.6875rem] text-accent">
-              <span>
-                {activeBroadcast.date !== entry.date ? '往日播报' : '记录有更新'}
-              </span>
-              <button
-                type="button"
-                onClick={() => handleGenerate(!hasApiKey)}
-                disabled={loading || ttsLoading}
-                className="shrink-0 font-medium underline underline-offset-2 disabled:opacity-45"
-              >
-                立即更新
-              </button>
-            </div>
-          )}
-
-          <p className="prts-serif whitespace-pre-wrap text-[0.9375rem] leading-[1.9] text-ink">
-            {activeBroadcast.text}
-          </p>
-
-          {ttsNotice && (
-            <div className="rounded-lg bg-card-elevated px-3 py-1.5 text-[0.6875rem] text-ink-secondary">
-              {ttsNotice}
-            </div>
-          )}
-
-          {/* TTS Player Controls */}
-          <div className="space-y-3 rounded-xl bg-card-elevated p-3.5">
-            {!speech.supported && !activeIsCached && !cloudTtsReady ? (
-              <div className="flex items-start justify-between gap-2 text-xs text-ink-muted">
-                <div className="flex items-start gap-2">
-                  <VolumeX className="mt-0.5 h-4 w-4 shrink-0" />
-                  <span className="leading-relaxed">
-                    {speech.engineInfo.guidance || '当前环境不支持朗读，可在设置中接入云端 TTS。'}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={onGoSettings}
-                  className="shrink-0 text-accent hover:underline"
-                >
-                  去设置
-                </button>
-              </div>
-            ) : (
-              <>
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={handlePlayToggle}
-                      disabled={ttsLoading}
-                      className="theme-btn-primary flex h-10 w-10 items-center justify-center"
-                      aria-label={isBroadcastPlaying ? '暂停朗读' : '播放朗读'}
-                    >
-                      {ttsLoading ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : isBroadcastPlaying ? (
-                        <Pause className="h-4 w-4" />
-                      ) : (
-                        <Play className="h-4 w-4 translate-x-[1px]" />
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        stopAllAudio({ keepAmbient: true });
-                        setTtsLoading(false);
-                      }}
-                      disabled={!isBroadcastPlaying && !isBroadcastPaused && !ttsLoading}
-                      className="theme-btn-ghost flex h-10 w-10 items-center justify-center disabled:opacity-35"
-                      aria-label="停止朗读"
-                    >
-                      <Square className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-
-                  {/* Subtle animated equalizer bars */}
-                  <div className="flex h-6 flex-1 items-end justify-center gap-1 px-2">
-                    {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
-                      <span
-                        key={i}
-                        className={`w-1 rounded-full transition-colors ${
-                          !isBroadcastPlaying && !isBroadcastPaused
-                            ? 'h-1.5 bg-ink-muted/35'
-                            : 'eq-bar h-5 bg-accent'
-                        } ${isBroadcastPaused ? 'paused' : ''}`}
-                        style={{ animationDelay: `${i * 0.11}s` }}
-                      />
-                    ))}
-                  </div>
-
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={handleCopy}
-                      className="rounded-lg p-1.5 text-ink-muted hover:text-ink"
-                      aria-label="复制文稿"
-                      title="复制文稿"
-                    >
-                      {copied ? (
-                        <Check className="h-3.5 w-3.5 text-ok" />
-                      ) : (
-                        <Copy className="h-3.5 w-3.5" />
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleGenerate(!hasApiKey)}
-                      disabled={loading || ttsLoading}
-                      className="rounded-lg p-1.5 text-ink-muted hover:text-ink disabled:opacity-40"
-                      aria-label="重新生成"
-                      title="重新生成"
-                    >
-                      <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-                    </button>
-                  </div>
-                </div>
-
-                {/* Speed presets */}
-                <div className="flex items-center justify-between gap-1.5 pt-0.5">
-                  <span className="inline-flex items-center gap-1 text-[0.625rem] text-ink-muted">
-                    <Volume2 className="h-3 w-3 text-accent" />
-                    语速
-                  </span>
-                  <div className="flex gap-1">
-                    {SPEED_PRESETS.map((r) => {
-                      const active = Math.abs(ttsRate - r) < 0.03;
-                      return (
-                        <button
-                          key={r}
-                          type="button"
-                          onClick={() => handleSpeedChange(r)}
-                          className={`metric-num rounded-lg px-2 py-1 text-[0.625rem] transition-colors ${
-                            active
-                              ? 'bg-accent font-medium text-accent-ink'
-                              : 'bg-card text-ink-secondary hover:text-ink'
-                          }`}
-                        >
-                          {r.toFixed(r === 1 ? 1 : 2)}x
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Browser Voice selector */}
-                {speech.voices.length > 0 && speech.playingSource !== 'cloud' && (
-                  <div className="flex items-center gap-2 pt-0.5">
-                    <span className="shrink-0 text-[0.625rem] text-ink-muted">音色</span>
-                    <select
-                      value={ttsVoiceURI}
-                      onChange={(e) => handleVoiceChange(e.target.value)}
-                      className="surface-control min-w-0 flex-1 px-2.5 py-1.5 text-[0.6875rem]"
-                    >
-                      <option value="">自动选择中文音色</option>
-                      {speech.voices.map((v) => (
-                        <option key={v.voiceURI} value={v.voiceURI}>
-                          {v.name} ({v.lang})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-        </section>
-      ) : (
-        <section className="surface-card flex flex-col items-center justify-center gap-3 px-6 py-10 text-center">
-          <Radio className="h-7 w-7 text-accent/80" />
-          <div className="text-sm font-medium text-ink">
-            {isPrts ? '等待生成今晚简报' : '还没有今晚的播报'}
-          </div>
-          <button
-            type="button"
-            onClick={() => handleGenerate(!hasApiKey)}
-            disabled={loading || ttsLoading}
-            className="theme-btn-primary mt-1 inline-flex items-center gap-1.5 px-4 py-2 text-xs"
-          >
-            {loading ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Sparkles className="h-3.5 w-3.5" />
-            )}
-            <span>{hasApiKey ? '生成今晚播报' : '试听本地模拟播报'}</span>
-          </button>
-        </section>
-      )}
-        </div>
+        <BroadcastPlayerCard
+          theme={theme}
+          todayKey={todayKey}
+          entryDate={entry.date}
+          activeBroadcast={activeBroadcast}
+          activeIsCached={activeIsCached}
+          isOutdatedBroadcast={isOutdatedBroadcast}
+          hasApiKey={hasApiKey}
+          loading={loading}
+          ttsLoading={ttsLoading}
+          error={error}
+          ttsNotice={ttsNotice}
+          copied={copied}
+          speech={speech}
+          cloudTtsReady={cloudTtsReady}
+          isBroadcastPlaying={isBroadcastPlaying}
+          isBroadcastPaused={isBroadcastPaused}
+          ttsRate={ttsRate}
+          ttsVoiceURI={ttsVoiceURI}
+          onGenerate={handleGenerate}
+          onPlayToggle={handlePlayToggle}
+          onStop={() => {
+            stopAllAudio({ keepAmbient: true });
+            setTtsLoading(false);
+          }}
+          onCopy={handleCopy}
+          onSpeedChange={handleSpeedChange}
+          onVoiceChange={handleVoiceChange}
+          onGoSettings={onGoSettings}
+        />
 
         {/* Compact Collapsible Ambient Sound Bar */}
-        <section className="surface-card overflow-hidden md:col-start-2 md:row-start-2">
-        <div className="flex items-center justify-between gap-3 px-4 py-3">
-          <button
-            type="button"
-            onClick={() => setAmbientExpanded((v) => !v)}
-            className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
-          >
-            <Waves className={`h-4 w-4 shrink-0 ${ambientOn ? 'text-accent' : 'text-ink-muted'}`} />
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5 text-xs font-medium text-ink">
-                <span>助眠环境音</span>
-                <span className="truncate text-[0.6875rem] font-normal text-ink-muted">
-                  · {currentAmbientLabel}
-                  {ambientOn
-                    ? ambient?.isDucking
-                      ? ' · 避让中'
-                      : ambient?.remainingSec > 0
-                        ? ` · ${formatCountdown(ambient.remainingSec)}`
-                        : ` · ${Math.round(Math.min(0.6, ambientConfig?.volume ?? 0.2) * 100)}%`
-                    : ''}
-                </span>
-              </div>
-            </div>
-            <ChevronDown
-              className={`h-3.5 w-3.5 shrink-0 text-ink-muted transition-transform duration-200 ${
-                ambientExpanded ? 'rotate-180' : ''
-              }`}
-            />
-          </button>
-
-          <button
-            type="button"
-            role="switch"
-            aria-checked={ambientOn}
-            onClick={() => {
-              ambient?.ensureContext?.();
-              onChangeAmbientConfig({ enabled: !ambientOn });
-            }}
-            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
-              ambientOn
-                ? 'border-accent bg-accent'
-                : 'border-line-strong bg-card-elevated'
-            }`}
-            aria-label={ambientOn ? '关闭环境音' : '开启环境音'}
-          >
-            <span
-              className={`pointer-events-none block h-4 w-4 rounded-full shadow-sm transition-transform duration-200 ${
-                ambientOn
-                  ? 'translate-x-[1.4375rem] bg-accent-ink'
-                  : 'translate-x-[0.1875rem] bg-ink-secondary'
-              }`}
-            />
-          </button>
-        </div>
-
-        <Collapsible open={ambientExpanded}>
-          <div className="space-y-3 border-t border-line-subtle px-4 pb-4 pt-3">
-            <div className="grid grid-cols-3 gap-2">
-              {AMBIENT_OPTIONS.map((opt) => {
-                const Icon = opt.icon;
-                const active = (ambientConfig?.type || 'rain') === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => {
-                      ambient?.ensureContext?.();
-                      onChangeAmbientConfig({ type: opt.id, enabled: true });
-                    }}
-                    className={`flex items-center justify-center gap-1 rounded-xl px-2 py-2 text-[0.6875rem] transition-colors ${
-                      active && ambientOn
-                        ? 'bg-accent-soft font-medium text-accent ring-1 ring-accent/45'
-                        : active
-                          ? 'bg-card-elevated text-ink ring-1 ring-line-subtle'
-                          : 'bg-bg/40 text-ink-muted hover:text-ink-secondary'
-                    }`}
-                  >
-                    <Icon className="h-3.5 w-3.5 shrink-0" />
-                    <span className="whitespace-nowrap">{opt.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {easterEggUnlocked && (
-              <button
-                type="button"
-                onClick={() => {
-                  ambient?.ensureContext?.();
-                  onChangeAmbientConfig({ type: EASTER_EGG_AMBIENT.id, enabled: true });
-                }}
-                className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs transition-colors ${
-                  (ambientConfig?.type || 'rain') === EASTER_EGG_AMBIENT.id && ambientOn
-                    ? 'bg-accent-soft font-medium text-accent ring-1 ring-accent/45'
-                    : (ambientConfig?.type || 'rain') === EASTER_EGG_AMBIENT.id
-                      ? 'bg-card-elevated text-ink ring-1 ring-line-subtle'
-                      : 'bg-bg/40 text-ink-secondary hover:text-ink'
-                }`}
-              >
-                <span className="inline-flex items-center gap-2">
-                  <Music className="h-3.5 w-3.5 shrink-0 text-accent" />
-                  <span>{EASTER_EGG_AMBIENT.label}</span>
-                </span>
-                <span className="meta-label text-[0.5625rem] text-accent">SPECIAL</span>
-              </button>
-            )}
-
-            {/* Unlockable Medal BGMs / Soundscapes */}
-            <div className="space-y-1.5 border-t border-line-subtle pt-2.5">
-              <div className="meta-label text-[0.5625rem] text-ink-muted">
-                {isPrts ? 'UNLOCKABLE SOUNDSCAPES // 蚀刻章声景' : '解锁专属声景'}
-              </div>
-              {UNLOCKABLE_BGMS.map((bgm) => {
-                const unlocked = isBgmUnlocked(bgm.id, achievements, easterEggUnlocked);
-                const active = (ambientConfig?.type || 'rain') === bgm.id;
-                const label = isPrts ? bgm.title : bgm.minimalTitle || bgm.title;
-                const prog = bgm.progressText(achievements?.stats || {});
-
-                if (unlocked) {
-                  return (
-                    <button
-                      key={bgm.id}
-                      type="button"
-                      onClick={() => {
-                        ambient?.ensureContext?.();
-                        onChangeAmbientConfig({ type: bgm.id, enabled: true });
-                      }}
-                      className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs transition-colors ${
-                        active && ambientOn
-                          ? 'bg-accent-soft font-medium text-accent ring-1 ring-accent/45'
-                          : active
-                            ? 'bg-card-elevated text-ink ring-1 ring-line-subtle'
-                            : 'bg-bg/40 text-ink-secondary hover:text-ink'
-                      }`}
-                    >
-                      <span className="inline-flex min-w-0 items-center gap-2">
-                        <Music className="h-3.5 w-3.5 shrink-0" style={{ color: isPrts ? bgm.accent : undefined }} />
-                        <span className="truncate">{label}</span>
-                      </span>
-                      <span className="meta-label shrink-0 text-[0.5625rem] text-accent">
-                        {active && ambientOn ? 'PLAYING' : 'BGM'}
-                      </span>
-                    </button>
-                  );
-                }
-
-                return (
-                  <div
-                    key={bgm.id}
-                    className="flex items-center justify-between gap-2 rounded-xl bg-bg/30 px-3 py-2 opacity-55"
-                    title={bgm.unlockHint}
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 text-[0.6875rem] text-ink-muted">
-                        <Lock className="h-3 w-3 shrink-0" />
-                        <span className="truncate">
-                          {bgm.hiddenHint ? 'ENCRYPTED // ???' : label}
-                        </span>
-                      </div>
-                      <div className="truncate pl-4 text-[0.5625rem] text-ink-muted">
-                        {bgm.unlockHint}
-                      </div>
-                    </div>
-                    <span className="metric-num shrink-0 text-[0.5625rem] text-ink-muted">
-                      {prog}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="space-y-2">
-              <div className="flex items-center gap-3">
-                <span className="shrink-0 text-[0.625rem] text-ink-muted">音量</span>
-                <input
-                  type="range"
-                  min={0.02}
-                  max={0.6}
-                  step={0.02}
-                  value={Math.min(0.6, ambientConfig?.volume ?? 0.2)}
-                  style={{
-                    '--progress': `${((Math.min(0.6, ambientConfig?.volume ?? 0.2) - 0.02) / 0.58) * 100}%`,
-                  }}
-                  onChange={(e) => onChangeAmbientConfig({ volume: Number(e.target.value) })}
-                  className="app-slider flex-1"
-                  aria-label="环境音音量"
-                />
-                <span className="metric-num w-9 text-right text-[0.625rem] text-ink-secondary">
-                  {Math.round(Math.min(0.6, ambientConfig?.volume ?? 0.2) * 100)}%
-                </span>
-              </div>
-
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1 text-[0.625rem] text-ink-muted">
-                  <Timer className="h-3 w-3" />
-                  定时关闭
-                </span>
-                <div className="flex gap-1">
-                  {TIMER_OPTIONS.map((t) => {
-                    const active = (ambientConfig?.timerMinutes ?? 0) === t.value;
-                    return (
-                      <button
-                        key={t.value}
-                        type="button"
-                        onClick={() => onChangeAmbientConfig({ timerMinutes: t.value })}
-                        className={`metric-num rounded-lg px-2 py-1 text-[0.625rem] transition-colors ${
-                          active
-                            ? 'bg-accent font-medium text-accent-ink'
-                            : 'bg-card-elevated text-ink-secondary hover:text-ink'
-                        }`}
-                      >
-                        {t.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          </div>
-        </Collapsible>
-      </section>
+        <AmbientMixerPanel
+          theme={theme}
+          ambientConfig={ambientConfig}
+          ambient={ambient}
+          easterEggUnlocked={easterEggUnlocked}
+          achievements={achievements}
+          onChangeAmbientConfig={onChangeAmbientConfig}
+          className="md:col-start-2 md:row-start-2"
+        />
 
         {/* Secondary Right Stack: Pending Tasks & Recent Broadcasts */}
         <div className="space-y-4 md:col-start-2 md:row-start-3">

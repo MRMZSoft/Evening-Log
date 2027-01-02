@@ -13,6 +13,7 @@ Every class below MUST remain `-keep` in `android/app/proguard-rules.pro` (relea
 - `DeviceInsightsPlugin`: Capacitor bridge (`registerPlugin('DeviceInsights')`) for usage stats (`22:00–02:00` cross-midnight window + screen-off settlement), media track listener, charge invite sync, exact alarm check/settings, widget sync, SAF export location, and native TTS calls.
 - `NativeTtsHelper`: Thread-safe Android `TextToSpeech` wrapper (280-char chunking, early-callback race guard, foreground re-probe). Requires `<action android:name="android.intent.action.TTS_SERVICE" />` in `<queries>`.
 - `FlipToMuteHelper`: Proximity + gravity/accelerometer flip-face-down detector registered only while audio plays (prevents bed-viewing false triggers; falls back to strict flat+stillness on devices without proximity).
+- `SafBackupHelper`: Android SAF custom backup directory permission manager and UTF-8 document writer delegated by `DeviceInsightsPlugin`.
 - `MediaTrackListenerService`: `NotificationListenerService` for daily song detection + dynamic `ACTION_POWER_CONNECTED` charge invite receiver.
 - `ChargeInviteHelper`: Night charge invite window (`restTime - 90m` to `02:00`, skips if broadcast generated within 4h before window start).
 - `VoiceCapsuleWebChromeClient`: Same-origin microphone permission grant in WebView.

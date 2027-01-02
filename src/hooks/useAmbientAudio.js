@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import rhodesBgmUrl from '../assets/audio/rhodes-easter-egg.mp3';
+import { RHODES_EASTER_EGG_AUDIO_URL } from '@/data/presets';
 import { UNLOCKABLE_BGMS } from '@/data/medals';
 
 // 纯 Web Audio API 本地合成环境音 + 原生 HTML5 Audio 播放实体 BGM（绕开华为/EMUI/HarmonyOS WebView
@@ -615,7 +615,7 @@ export function useAmbientAudio({
 
     if (type === 'rhodes-bgm' || UNLOCKABLE_BGM_MAP[type]) {
       const urls =
-        type === 'rhodes-bgm' ? [rhodesBgmUrl] : UNLOCKABLE_BGM_MAP[type].audioPaths;
+        type === 'rhodes-bgm' ? [RHODES_EASTER_EGG_AUDIO_URL] : UNLOCKABLE_BGM_MAP[type].audioPaths;
       controllerRef.current = createNativeBgmController({
         bgmId: type,
         urls,

@@ -1,13 +1,16 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, BookOpen, CalendarClock, Download, PenLine, Radio, Settings } from 'lucide-react';
-import { ThemeToggle } from '@/components/ui/ThemeToggle';
-import { RhodesMark } from '@/components/ui/RhodesMark';
-import { OnboardingWizard } from '@/pages/OnboardingWizard';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RecordView } from '@/pages/RecordView';
 import { BroadcastView } from '@/pages/BroadcastView';
-import { ScheduleView } from '@/pages/ScheduleView';
-import { HistoryView } from '@/pages/HistoryView';
-import { SettingsView } from '@/pages/SettingsView';
+import { AchievementToast } from '@/components/ui/AchievementToast';
+import { SubtleScrollIndicator } from '@/components/ui/SubtleScrollIndicator';
+import {
+  AppStatusBanners,
+  CorruptedStateView,
+  DesktopSidebar,
+  ExitToast,
+  MobileBottomNav,
+  MobileTopHeader,
+} from '@/components/layout/AppChrome';
 import { DEFAULT_BODY_TAGS } from './data/presets';
 import { getTodayKey, parseDateKey } from './utils/date';
 import { buildScheduleContext } from './utils/calendarEvents';
@@ -15,52 +18,38 @@ import { enrichEntryMemory } from './utils/memory';
 import { clearAudioCache, pruneCachedAudio } from './utils/audioCache';
 import {
   cancelMorningNotification,
-  onMorningNotificationTriggered,
   scheduleTomorrowMorningNotification,
-  shouldRenewMorningNotification,
 } from './services/morningNotification';
-import { CapsuleDrawer } from '@/components/features/CapsuleDrawer';
-import { DevLabView } from '@/pages/DevLabView';
-import { MedalInspectModal } from '@/components/features/MedalShowcase';
-import { AchievementToast } from '@/components/ui/AchievementToast';
-import { MEDAL_DEFINITIONS, MEDAL_MAP } from '@/data/medals';
 import { fetchWeather, isWeatherCacheFresh } from './services/weatherApi';
 import { generateAutoDiaryWithApi } from './services/broadcastApi';
 import { buildAutoDiaryFacts, generateLocalAutoDiary } from './utils/autoDiary';
 import { clearAllCapsuleAudio, getDueCapsules, pruneCapsuleAudio } from './utils/capsuleStore';
 import {
   addCheckInDate,
-  createDefaultAchievements,
   evaluateAchievements,
   isLateNightNow,
   normalizeAchievements,
 } from './utils/achievementEngine';
 import {
-  checkMediaPermission,
-  checkUsagePermission,
   clearNativeDeviceData,
-  exitNativeApp,
-  getNativeWindowInsets,
   getTodaySongs,
   getTodayUsageStats,
   isDeviceInsightsAvailable,
-  markBroadcastGenerated,
-  onNativeBackButton,
-  onOpenTabRequest,
-  onWidgetAction,
-  syncChargeInviteConfig,
-  updateWidgetData,
 } from './services/deviceInsights';
 import { AudioProvider } from './contexts/AudioContext';
 import { useBackHandler } from './hooks/useBackHandler';
 import { useVirtualKeyboardOpen } from './hooks/useVirtualKeyboardOpen';
 import { useElasticOverscroll } from './hooks/useElasticOverscroll';
-import { SubtleScrollIndicator } from '@/components/ui/SubtleScrollIndicator';
+import { useAchievementToasts } from './hooks/useAchievementToasts';
+import { useMedalDevActions } from './hooks/useMedalDevActions';
+import { useNativeBridgeSync } from './hooks/useNativeBridgeSync';
+import { BACK_PRIORITY } from './utils/backNavigation';
 import {
-  attachWebBackBridge,
-  BACK_PRIORITY,
-  dispatchBackNavigation,
-} from './utils/backNavigation';
+  attachBroadcastForDate,
+  buildInitialDraft,
+  mergeHeavyRecords,
+  toBroadcastSnapshot,
+} from './utils/appStateHelpers';
 import {
   clearAllStorage,
   clearCorruptedBackup,
@@ -69,7 +58,6 @@ import {
   createEmptyEntry,
   exportRawLocalStorageBackup,
   getAllPersonas,
-  loadDraftEntry,
   loadInitialState,
   QUOTE_CACHE_KEY,
   saveDraftEntry,
@@ -85,123 +73,29 @@ import {
   saveHeavyStateToIdb,
   saveSingleEntryToIdb,
 } from './utils/dataStore';
-import {
-  CURRENT_SCHEMA_VERSION,
-  sanitizeAvatarsMap,
-  sanitizeBroadcastsList,
-  sanitizeEntriesMap,
-} from './utils/schema';
+import { CURRENT_SCHEMA_VERSION } from './utils/schema';
 
-const NAV_ITEMS = [
-  { id: 'record', label: '记录', prts: '作战记录', code: 'LOG', icon: PenLine },
-  { id: 'schedule', label: '日程', prts: '行动排期', code: 'OPS', icon: CalendarClock },
-  { id: 'broadcast', label: '播报', prts: '通讯广播', code: 'COM', icon: Radio },
-  { id: 'history', label: '历史', prts: '档案库', code: 'ARC', icon: BookOpen },
-  { id: 'settings', label: '设置', prts: '终端设定', code: 'CFG', icon: Settings },
-];
-
-const SIDEBAR_MAIN_NAV = NAV_ITEMS.filter((item) => item.id !== 'settings');
-const SETTINGS_NAV_ITEM = NAV_ITEMS.find((item) => item.id === 'settings');
-
-function buildInitialDraft(initialState, today) {
-  const targetMax = initialState.theme === 'prts' ? 135 : 100;
-  const existing = initialState.entries?.[today];
-  const savedDraft = loadDraftEntry();
-
-  if (savedDraft && savedDraft.date === today && savedDraft.entry) {
-    const existingUpdatedAt = existing?.updatedAt ? Date.parse(existing.updatedAt) : 0;
-    const draftSavedAt = Number(savedDraft.savedAt) || 0;
-    if (!existing || (draftSavedAt > 0 && draftSavedAt > existingUpdatedAt)) {
-      return {
-        entry: {
-          ...createEmptyEntry(today, initialState.theme),
-          ...savedDraft.entry,
-          date: today,
-          statusValue: scaleStatusValue(
-            savedDraft.entry.statusValue,
-            savedDraft.entry.statusMax || 100,
-            targetMax
-          ),
-          statusMax: targetMax,
-        },
-        restored: true,
-      };
-    }
-  }
-
-  if (existing) {
-    return {
-      entry: {
-        ...existing,
-        statusValue: scaleStatusValue(existing.statusValue, existing.statusMax || 100, targetMax),
-        statusMax: targetMax,
-      },
-      restored: false,
-    };
-  }
-
-  return { entry: createEmptyEntry(today, initialState.theme), restored: false };
-}
-
-function toBroadcastSnapshot(record) {
-  if (!record || !record.text?.trim()) return null;
-  return {
-    id: record.id || '',
-    text: record.text,
-    personaId: record.personaId || '',
-    personaName: record.personaName || '',
-    model: record.model || '',
-    source: record.source || 'api',
-    createdAt: record.createdAt || '',
-    weatherSummary: record.weatherSummary || '',
-  };
-}
-
-function attachBroadcastForDate(entry, broadcasts, dateKey) {
-  const latest = (broadcasts || []).find((b) => b && b.date === dateKey && b.text?.trim());
-  const snapshot = toBroadcastSnapshot(latest);
-  if (snapshot) {
-    return { ...entry, savedBroadcast: snapshot };
-  }
-  return entry;
-}
-
-function mergeHeavyRecords(idbData, legacyData) {
-  const mergedEntries = { ...(idbData?.entries || {}) };
-  for (const [dateKey, legacyEntry] of Object.entries(legacyData?.entries || {})) {
-    const existing = mergedEntries[dateKey];
-    if (!existing) {
-      mergedEntries[dateKey] = legacyEntry;
-      continue;
-    }
-    const idbTime = existing.updatedAt ? Date.parse(existing.updatedAt) || 0 : 0;
-    const legacyTime = legacyEntry.updatedAt ? Date.parse(legacyEntry.updatedAt) || 0 : 0;
-    if (legacyTime >= idbTime) {
-      mergedEntries[dateKey] = legacyEntry;
-    }
-  }
-
-  const seenBroadcasts = new Set();
-  const mergedBroadcasts = [];
-  for (const list of [legacyData?.broadcasts || [], idbData?.broadcasts || []]) {
-    for (const item of list) {
-      if (!item || !item.id || seenBroadcasts.has(item.id)) continue;
-      seenBroadcasts.add(item.id);
-      mergedBroadcasts.push(item);
-    }
-  }
-
-  const mergedAvatars = {
-    ...(idbData?.avatars || {}),
-    ...(legacyData?.avatars || {}),
-  };
-
-  return {
-    entries: sanitizeEntriesMap(mergedEntries),
-    broadcasts: sanitizeBroadcastsList(mergedBroadcasts, [], { limit: 30 }),
-    avatars: sanitizeAvatarsMap(mergedAvatars),
-  };
-}
+const OnboardingWizard = lazy(() =>
+  import('@/pages/OnboardingWizard').then((m) => ({ default: m.OnboardingWizard }))
+);
+const ScheduleView = lazy(() =>
+  import('@/pages/ScheduleView').then((m) => ({ default: m.ScheduleView }))
+);
+const HistoryView = lazy(() =>
+  import('@/pages/HistoryView').then((m) => ({ default: m.HistoryView }))
+);
+const SettingsView = lazy(() =>
+  import('@/pages/SettingsView').then((m) => ({ default: m.SettingsView }))
+);
+const DevLabView = lazy(() =>
+  import('@/pages/DevLabView').then((m) => ({ default: m.DevLabView }))
+);
+const CapsuleDrawer = lazy(() =>
+  import('@/components/features/CapsuleDrawer').then((m) => ({ default: m.CapsuleDrawer }))
+);
+const MedalInspectModal = lazy(() =>
+  import('@/components/features/MedalShowcase').then((m) => ({ default: m.MedalInspectModal }))
+);
 
 export default function App() {
   const [initialBoot] = useState(() => {
@@ -212,6 +106,9 @@ export default function App() {
   });
 
   const [state, setState] = useState(initialBoot.state);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
   const [corruptedState, setCorruptedState] = useState(() => ({
     active: initialBoot.corrupted,
     backupKey: initialBoot.corruptedBackupKey,
@@ -222,10 +119,6 @@ export default function App() {
   const activeTab = tabStack[tabStack.length - 1];
   const [cameFromHistory, setCameFromHistory] = useState(false);
   const [medalDevOpen, setMedalDevOpen] = useState(false);
-  const lastBackAtRef = useRef(0);
-  const lastSidebarMainIndexRef = useRef(0);
-  const exitToastTimerRef = useRef(null);
-  const [exitToastVisible, setExitToastVisible] = useState(false);
 
   const navigateTab = useCallback((nextTab, { keepHistoryOrigin = false } = {}) => {
     setMedalDevOpen(false);
@@ -247,6 +140,9 @@ export default function App() {
 
   const [todayKey, setTodayKey] = useState(initialBoot.today);
   const [editingDate, setEditingDate] = useState(initialBoot.today);
+  const editingDateRef = useRef(editingDate);
+  editingDateRef.current = editingDate;
+
   const [draftEntry, setDraftEntry] = useState(initialBoot.draftInit.entry);
   const [draftRestored, setDraftRestored] = useState(initialBoot.draftInit.restored);
   const draftDirtyRef = useRef(false);
@@ -265,9 +161,8 @@ export default function App() {
   const [autoBroadcastSignal, setAutoBroadcastSignal] = useState(0);
   const [stopAudioSignal, setStopAudioSignal] = useState(0);
   const [capsuleDrawerOpen, setCapsuleDrawerOpen] = useState(false);
+  const [capsuleDrawerMounted, setCapsuleDrawerMounted] = useState(false);
   const [devInspectTarget, setDevInspectTarget] = useState(null);
-  const [toastQueue, setToastQueue] = useState([]);
-  const toastSeqRef = useRef(0);
   const [quickNoteFocusSignal, setQuickNoteFocusSignal] = useState(0);
   const [widgetQuote, setWidgetQuote] = useState(() => {
     try {
@@ -282,25 +177,19 @@ export default function App() {
     return '';
   });
 
-  const enqueueAchievementToasts = useCallback((events = []) => {
-    if (!Array.isArray(events) || events.length === 0) return;
-    const stamped = events.map((ev) => ({
-      ...ev,
-      _toastId: ++toastSeqRef.current,
-    }));
-    setToastQueue((prev) => [...prev, ...stamped]);
+  const openCapsuleDrawer = useCallback(() => {
+    setCapsuleDrawerMounted(true);
+    setCapsuleDrawerOpen(true);
   }, []);
 
-  const activeToastId = toastQueue[0]?._toastId ?? null;
+  const { currentToast, enqueueAchievementToasts } = useAchievementToasts();
 
-  // 顶部极简 3 秒自动消失通知队列（每次展示 1 条，追加新通知不重置当前倒计时）
-  useEffect(() => {
-    if (activeToastId == null) return undefined;
-    const timer = setTimeout(() => {
-      setToastQueue((prev) => prev.slice(1));
-    }, 3000);
-    return () => clearTimeout(timer);
-  }, [activeToastId]);
+  useEffect(
+    () => () => {
+      if (savedFlashTimerRef.current) clearTimeout(savedFlashTimerRef.current);
+    },
+    []
+  );
 
   // 启动时完成 IndexedDB 异步加载与旧版 localStorage -> IndexedDB 无损迁移
   useEffect(() => {
@@ -634,132 +523,12 @@ export default function App() {
     [editingDate, draftEntry, enqueueAchievementToasts, persistIdbWhenReady]
   );
 
-  const handleMedalDevAction = useCallback(
-    (action) => {
-      if (!action?.type) return;
-      const nowIso = new Date().toISOString();
-      const snap = {
-        at: nowIso,
-        sanityValue: draftEntry?.statusValue ?? (state.theme === 'prts' ? 120 : 88),
-        sanityMax: draftEntry?.statusMax ?? (state.theme === 'prts' ? 135 : 100),
-      };
-
-      if (action.type === 'test_toast') {
-        const sample = MEDAL_MAP['sp-01'] || MEDAL_DEFINITIONS[0];
-        enqueueAchievementToasts([{ type: 'unlock', medal: sample, bgmName: sample.unlocksBgmName }]);
-        return;
-      }
-
-      setState((prev) => {
-        const prevAch = normalizeAchievements(prev.achievements);
-        const nextMedals = { ...prevAch.medals };
-
-        if (action.type === 'reset_all') {
-          const freshAch = { ...createDefaultAchievements(), backfilledV1: true };
-          const curType = prev.ambientConfig?.type || 'rain';
-          const isLockedBgm =
-            curType === 'rhodes-bgm' ||
-            curType === 'bgm-lone-walker' ||
-            curType === 'bgm-lifeflow';
-          return {
-            ...prev,
-            easterEggUnlocked: false,
-            ambientConfig: isLockedBgm
-              ? { ...prev.ambientConfig, enabled: false, type: 'rain' }
-              : prev.ambientConfig,
-            achievements: freshAch,
-          };
-        }
-
-        if (action.type === 'unlock_all') {
-          MEDAL_DEFINITIONS.forEach((m) => {
-            const cur = nextMedals[m.id] || {};
-            nextMedals[m.id] = {
-              unlockedAt: cur.unlockedAt || nowIso,
-              trimmedAt: cur.trimmedAt || (m.autoTrim ? nowIso : null),
-              snapshot: cur.snapshot || snap,
-            };
-          });
-          enqueueAchievementToasts([{ type: 'unlock', medal: MEDAL_MAP['ex-00'], bgmName: null }]);
-          return {
-            ...prev,
-            easterEggUnlocked: true,
-            achievements: {
-              ...prevAch,
-              backfilledV1: true,
-              stats: { ...prevAch.stats, aboutEasterEgg: true },
-              medals: nextMedals,
-            },
-          };
-        }
-
-        if (action.type === 'trim_all') {
-          MEDAL_DEFINITIONS.forEach((m) => {
-            const cur = nextMedals[m.id] || {};
-            nextMedals[m.id] = {
-              unlockedAt: cur.unlockedAt || nowIso,
-              trimmedAt: cur.trimmedAt || nowIso,
-              snapshot: cur.snapshot || snap,
-            };
-          });
-          enqueueAchievementToasts([{ type: 'trim', medal: MEDAL_MAP['ex-00'] }]);
-          return {
-            ...prev,
-            easterEggUnlocked: true,
-            achievements: {
-              ...prevAch,
-              backfilledV1: true,
-              stats: { ...prevAch.stats, aboutEasterEgg: true },
-              medals: nextMedals,
-            },
-          };
-        }
-
-        if (action.type === 'toggle_unlock' && action.medalId) {
-          const def = MEDAL_MAP[action.medalId];
-          const cur = nextMedals[action.medalId];
-          if (cur?.unlockedAt) {
-            delete nextMedals[action.medalId];
-          } else if (def) {
-            nextMedals[action.medalId] = {
-              unlockedAt: nowIso,
-              trimmedAt: def.autoTrim ? nowIso : null,
-              snapshot: snap,
-            };
-            enqueueAchievementToasts([
-              { type: 'unlock', medal: def, bgmName: def.unlocksBgmName || null },
-            ]);
-          }
-          return {
-            ...prev,
-            achievements: { ...prevAch, backfilledV1: true, medals: nextMedals },
-          };
-        }
-
-        if (action.type === 'toggle_trim' && action.medalId) {
-          const def = MEDAL_MAP[action.medalId];
-          const cur = nextMedals[action.medalId] || {};
-          if (cur.trimmedAt) {
-            nextMedals[action.medalId] = { ...cur, trimmedAt: null };
-          } else if (def) {
-            nextMedals[action.medalId] = {
-              unlockedAt: cur.unlockedAt || nowIso,
-              trimmedAt: nowIso,
-              snapshot: cur.snapshot || snap,
-            };
-            enqueueAchievementToasts([{ type: 'trim', medal: def }]);
-          }
-          return {
-            ...prev,
-            achievements: { ...prevAch, backfilledV1: true, medals: nextMedals },
-          };
-        }
-
-        return prev;
-      });
-    },
-    [draftEntry, state.theme, enqueueAchievementToasts]
-  );
+  const handleMedalDevAction = useMedalDevActions({
+    draftEntry,
+    theme: state.theme,
+    setState,
+    enqueueAchievementToasts,
+  });
 
   const handleBroadcastListened = useCallback(() => {
     const lateHit = isLateNightNow();
@@ -858,238 +627,6 @@ export default function App() {
     }
   }, []);
 
-  // Silently sync native Android usage stats & listened songs on launch / foreground resume
-  useEffect(() => {
-    if (!isDeviceInsightsAvailable()) return undefined;
-    const syncSilently = async () => {
-      try {
-        const [uPerm, mPerm] = await Promise.all([
-          checkUsagePermission(),
-          checkMediaPermission(),
-        ]);
-        const [stats, songs] = await Promise.all([
-          uPerm?.granted ? getTodayUsageStats() : Promise.resolve(null),
-          mPerm?.granted ? getTodaySongs() : Promise.resolve(null),
-        ]);
-        if (stats || songs) {
-          handleSyncInsights({ usageStats: stats, songsData: songs });
-        }
-      } catch {
-        // ignore safely
-      }
-    };
-    syncSilently();
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') syncSilently();
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => document.removeEventListener('visibilitychange', onVisible);
-  }, [handleSyncInsights]);
-
-  // 同步“晚间充电邀请”配置到原生层（仅 Android）
-  useEffect(() => {
-    if (!isDeviceInsightsAvailable()) return;
-    syncChargeInviteConfig({
-      enabled: Boolean(state.chargeInviteConfig?.enabled),
-      restTime: state.restTime,
-      theme: state.theme,
-      userName: state.userName,
-    });
-  }, [state.chargeInviteConfig?.enabled, state.restTime, state.theme, state.userName]);
-
-  // 告知原生层今晚是否已生成播报，避免重复邀请
-  const latestBroadcastAt = state.broadcasts?.[0]?.createdAt;
-  useEffect(() => {
-    if (!latestBroadcastAt) return;
-    const ts = Date.parse(latestBroadcastAt);
-    if (!Number.isNaN(ts)) markBroadcastGenerated(ts);
-  }, [latestBroadcastAt]);
-
-  // 点击原生充电邀请通知后直接打开播报页，并累计充电触发次数（NO.06 蚀刻章）
-  useEffect(() => {
-    return onOpenTabRequest((tab) => {
-      if (tab === 'broadcast') {
-        navigateTab('broadcast');
-        setState((prev) => {
-          const prevAch = normalizeAchievements(prev.achievements);
-          const nextState = {
-            ...prev,
-            achievements: {
-              ...prevAch,
-              stats: {
-                ...prevAch.stats,
-                chargeTriggerCount: (prevAch.stats.chargeTriggerCount || 0) + 1,
-              },
-            },
-          };
-          const { achievements, events } = evaluateAchievements(nextState);
-          enqueueAchievementToasts(events);
-          return { ...nextState, achievements };
-        });
-      }
-    });
-  }, [navigateTab, enqueueAchievementToasts]);
-
-  const stateRef = useRef(state);
-  stateRef.current = state;
-  const editingDateRef = useRef(editingDate);
-  editingDateRef.current = editingDate;
-
-  // 监听 Android 桌面小组件点击直达动作（quick_note -> 碎片速记聚焦 / broadcast -> 通讯广播页）
-  // 仅在挂载时注册一次原生监听，避免状态更新时反复解绑重绑
-  useEffect(() => {
-    return onWidgetAction((action) => {
-      if (action === 'quick_note') {
-        const today = getTodayKey();
-        if (editingDateRef.current !== today) {
-          draftDirtyRef.current = false;
-          setCameFromHistory(false);
-          const draftInit = buildInitialDraft(stateRef.current, today);
-          setEditingDate(today);
-          setDraftEntry(draftInit.entry);
-          setDraftRestored(draftInit.restored);
-        }
-        navigateTab('record');
-        setQuickNoteFocusSignal((n) => n + 1);
-      } else if (action === 'broadcast' || action === 'charge_broadcast') {
-        navigateTab('broadcast');
-        if (action === 'charge_broadcast') {
-          setState((prev) => {
-            const prevAch = normalizeAchievements(prev.achievements);
-            const nextState = {
-              ...prev,
-              achievements: {
-                ...prevAch,
-                stats: {
-                  ...prevAch.stats,
-                  chargeTriggerCount: (prevAch.stats.chargeTriggerCount || 0) + 1,
-                },
-              },
-            };
-            const { achievements, events } = evaluateAchievements(nextState);
-            enqueueAchievementToasts(events);
-            return { ...nextState, achievements };
-          });
-        }
-      }
-    });
-  }, [navigateTab, enqueueAchievementToasts]);
-
-  // 静默同步 2×2 / 4×2 Android 原生桌面小组件数据（启动、理智变动、每日报到、一言刷新、主题切换时触发）
-  const widgetSourceEntry = useMemo(() => {
-    if (editingDate === todayKey) return draftEntry;
-    const existing = state.entries[todayKey];
-    const targetMax = state.theme === 'prts' ? 135 : 100;
-    if (existing) {
-      return {
-        ...existing,
-        statusValue: scaleStatusValue(existing.statusValue, existing.statusMax || 100, targetMax),
-        statusMax: targetMax,
-      };
-    }
-    return createEmptyEntry(todayKey, state.theme);
-  }, [editingDate, todayKey, draftEntry, state.entries, state.theme]);
-
-  const checkedInTodayForWidget = Boolean(
-    state.achievements?.checkIns?.dates?.includes(todayKey)
-  );
-
-  useEffect(() => {
-    if (!isDeviceInsightsAvailable() || corruptedState.active) return undefined;
-    const maxSanity = widgetSourceEntry.statusMax || (state.theme === 'prts' ? 135 : 100);
-    const sanity = Math.min(maxSanity, Math.max(0, Number(widgetSourceEntry.statusValue) || 0));
-    const parsedUpdatedAt = widgetSourceEntry.sanityUpdatedAt
-      ? Number(widgetSourceEntry.sanityUpdatedAt)
-      : widgetSourceEntry.updatedAt
-        ? Date.parse(widgetSourceEntry.updatedAt)
-        : 0;
-    const sanityUpdatedAt = Number.isFinite(parsedUpdatedAt) && parsedUpdatedAt > 0
-      ? parsedUpdatedAt
-      : Date.now();
-
-    const timer = setTimeout(() => {
-      updateWidgetData({
-        sanity,
-        maxSanity,
-        sanityUpdatedAt,
-        recoverMinutesPerPoint: 6,
-        checkedInToday: checkedInTodayForWidget,
-        quote: widgetQuote,
-        theme: state.theme,
-      });
-    }, 180);
-    return () => clearTimeout(timer);
-  }, [
-    corruptedState.active,
-    widgetSourceEntry.statusValue,
-    widgetSourceEntry.statusMax,
-    widgetSourceEntry.sanityUpdatedAt,
-    widgetSourceEntry.updatedAt,
-    checkedInTodayForWidget,
-    widgetQuote,
-    state.theme,
-  ]);
-
-  // 监听 Android 早安本地推送送达/点击，累计早安触发次数（NO.06 蚀刻章）
-  useEffect(() => {
-    return onMorningNotificationTriggered(() => {
-      setState((prev) => {
-        const prevAch = normalizeAchievements(prev.achievements);
-        const nextState = {
-          ...prev,
-          achievements: {
-            ...prevAch,
-            stats: {
-              ...prevAch.stats,
-              morningTriggerCount: (prevAch.stats.morningTriggerCount || 0) + 1,
-            },
-          },
-        };
-        const { achievements, events } = evaluateAchievements(nextState);
-        enqueueAchievementToasts(events);
-        return { ...nextState, achievements };
-      });
-    });
-  }, [enqueueAchievementToasts]);
-
-  // 统一接入系统返回键/手势：Android 原生走 OnBackPressedCallback，Web/PWA 走 History 哨兵
-  useEffect(() => {
-    if (isDeviceInsightsAvailable()) {
-      return onNativeBackButton(() => {
-        const { handled } = dispatchBackNavigation();
-        if (handled) return;
-
-        const now = Date.now();
-        if (now - lastBackAtRef.current < 2000) {
-          if (exitToastTimerRef.current) {
-            clearTimeout(exitToastTimerRef.current);
-            exitToastTimerRef.current = null;
-          }
-          setExitToastVisible(false);
-          exitNativeApp();
-          return;
-        }
-        lastBackAtRef.current = now;
-        setExitToastVisible(true);
-        if (exitToastTimerRef.current) clearTimeout(exitToastTimerRef.current);
-        exitToastTimerRef.current = setTimeout(() => {
-          setExitToastVisible(false);
-          exitToastTimerRef.current = null;
-        }, 2000);
-      });
-    }
-
-    return attachWebBackBridge();
-  }, []);
-
-  useEffect(
-    () => () => {
-      if (exitToastTimerRef.current) clearTimeout(exitToastTimerRef.current);
-      if (savedFlashTimerRef.current) clearTimeout(savedFlashTimerRef.current);
-    },
-    []
-  );
-
   const handleScheduleMorningPush = useCallback(
     async (overrides = {}) => {
       const cfg = state.morningPushConfig || {};
@@ -1133,53 +670,27 @@ export default function App() {
     ]
   );
 
-  // 早安推送持续续约：应用启动及回到前台时，若上次预约时刻已过，自动静默重排次日早安提醒（不再因未重新生成播报而断推）
-  const morningRenewingRef = useRef(false);
-  useEffect(() => {
-    if (corruptedState.active || !state.morningPushConfig?.enabled) return undefined;
-
-    const tryRenew = async () => {
-      if (morningRenewingRef.current) return;
-      if (!shouldRenewMorningNotification(state.morningPushConfig?.lastScheduledAt)) return;
-      morningRenewingRef.current = true;
-      try {
-        let latestWeather = state.weatherConfig?.cached || null;
-        const wc = state.weatherConfig;
-        if (wc?.city?.trim() && !isWeatherCacheFresh(wc.cached, wc.city, wc.provider)) {
-          try {
-            latestWeather = await fetchWeather(wc, { timeoutMs: 4000 });
-            const fresh = latestWeather;
-            setState((prev) => ({
-              ...prev,
-              weatherConfig: { ...prev.weatherConfig, cached: fresh },
-            }));
-          } catch {
-            // 离线或天气超时时沿用旧缓存续约
-          }
-        }
-        await handleScheduleMorningPush({ enabled: true, weather: latestWeather });
-      } finally {
-        morningRenewingRef.current = false;
-      }
-    };
-
-    tryRenew();
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') tryRenew();
-    };
-    window.addEventListener('focus', tryRenew);
-    document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      window.removeEventListener('focus', tryRenew);
-      document.removeEventListener('visibilitychange', onVisible);
-    };
-  }, [
-    corruptedState.active,
-    state.morningPushConfig?.enabled,
-    state.morningPushConfig?.lastScheduledAt,
-    state.weatherConfig,
+  const { exitToastVisible } = useNativeBridgeSync({
+    state,
+    stateRef,
+    corruptedActive: corruptedState.active,
+    editingDate,
+    editingDateRef,
+    todayKey,
+    draftEntry,
+    draftDirtyRef,
+    widgetQuote,
+    setState,
+    setCameFromHistory,
+    setEditingDate,
+    setDraftEntry,
+    setDraftRestored,
+    setQuickNoteFocusSignal,
+    navigateTab,
+    handleSyncInsights,
     handleScheduleMorningPush,
-  ]);
+    enqueueAchievementToasts,
+  });
 
   const handleSetTheme = (nextTheme) => {
     setState((prev) => ({ ...prev, theme: nextTheme }));
@@ -1571,37 +1082,6 @@ export default function App() {
     enabled: isMainShellActive,
   });
 
-  // Android 真全面屏安全区与 IME 主动拉取同步，防止冷启动首帧早于原生 push
-  useEffect(() => {
-    if (!isDeviceInsightsAvailable() || typeof document === 'undefined') return undefined;
-    let cancelled = false;
-    const syncNativeInsets = async () => {
-      const insets = await getNativeWindowInsets();
-      if (cancelled || !insets) return;
-      const root = document.documentElement;
-      if (!root) return;
-      root.style.setProperty('--native-safe-top', `${insets.top}px`);
-      root.style.setProperty('--native-safe-right', `${insets.right}px`);
-      root.style.setProperty('--native-safe-bottom', `${insets.bottom}px`);
-      root.style.setProperty('--native-safe-left', `${insets.left}px`);
-      root.dataset.nativeIme = insets.imeVisible ? '1' : '0';
-      window.dispatchEvent(
-        new CustomEvent('native-ime-change', {
-          detail: { open: insets.imeVisible },
-        })
-      );
-    };
-    syncNativeInsets();
-    const onVis = () => {
-      if (document.visibilityState === 'visible') syncNativeInsets();
-    };
-    document.addEventListener('visibilitychange', onVis);
-    return () => {
-      cancelled = true;
-      document.removeEventListener('visibilitychange', onVis);
-    };
-  }, []);
-
   useBackHandler(isEditingPastDate, handleBackFromPastDate, {
     priority: BACK_PRIORITY.SUBVIEW,
     depth: cameFromHistory ? 2 : 1,
@@ -1705,9 +1185,7 @@ export default function App() {
       const existingEntry = record?.date ? prev.entries[record.date] : null;
       let nextEntries = prev.entries;
       if (snapshot && record?.date) {
-        const baseEntry =
-          existingEntry ||
-          createEmptyEntry(record.date, prev.theme);
+        const baseEntry = existingEntry || createEmptyEntry(record.date, prev.theme);
         nextEntries = {
           ...prev.entries,
           [record.date]: {
@@ -1755,9 +1233,7 @@ export default function App() {
     }
 
     const prev = stateRef.current;
-    let nextCapsules = Array.isArray(normalizedState.capsules)
-      ? normalizedState.capsules
-      : [];
+    let nextCapsules = Array.isArray(normalizedState.capsules) ? normalizedState.capsules : [];
     if (keepLocalCapsules) {
       const localList = Array.isArray(prev.capsules) ? prev.capsules : [];
       const mergedMap = new Map();
@@ -1888,73 +1364,23 @@ export default function App() {
     return createEmptyEntry(todayKey, state.theme);
   }, [editingDate, todayKey, draftEntry, state.entries, state.theme]);
 
-  const exitToastNode = exitToastVisible ? (
-    <div
-      role="status"
-      aria-live="polite"
-      className="pointer-events-none fixed inset-x-0 bottom-[calc(6rem+var(--safe-bottom))] z-[60] flex justify-center px-4"
-    >
-      <div className="animate-soft-in whitespace-nowrap rounded-full border border-line bg-card-elevated/95 px-4 py-2 text-xs text-ink shadow-lg backdrop-blur-md">
-        {state.theme === 'prts' ? '再按一次返回退出终端' : '再按一次返回退出应用'}
-      </div>
-    </div>
-  ) : null;
-
   if (corruptedState.active) {
     return (
-      <div className="flex min-h-[100dvh] w-full items-center justify-center px-5 pb-[calc(2.5rem+var(--safe-bottom))] pt-[calc(2.5rem+var(--safe-top))]">
-        <SubtleScrollIndicator className="fixed bottom-[calc(4.75rem+var(--safe-bottom))] right-[4px] top-[calc(var(--safe-top)+4.25rem)] md:bottom-3 md:top-3" />
-      {exitToastNode}
-        <div className="surface-card w-full max-w-[28.75rem] space-y-4 p-5 text-xs md:p-6">
-          <div className="flex items-start gap-3">
-            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-danger" />
-            <div className="space-y-1">
-              <h1 className="text-base font-semibold text-ink">检测到本地存储数据异常</h1>
-              <p className="leading-relaxed text-ink-secondary">
-                为了防止覆盖你的历史日记，应用已暂停自动写入并保留了原始数据副本。建议先导出原始数据，再选择初始化。
-              </p>
-            </div>
-          </div>
-
-          {corruptedState.error && (
-            <div className="rounded-xl bg-card-elevated px-3 py-2 font-mono text-[0.6875rem] leading-relaxed text-ink-muted break-all">
-              {corruptedState.error}
-            </div>
-          )}
-
-          {corruptedState.exported && (
-            <div className="rounded-lg bg-ok/10 px-3 py-2 text-ok">
-              已导出原始损坏数据文件，请妥善保存以便后续修复。
-            </div>
-          )}
-
-          <div className="space-y-2 pt-1">
-            <button
-              type="button"
-              onClick={async () => {
-                const ok = await exportRawLocalStorageBackup(corruptedState.backupKey);
-                if (ok) {
-                  setCorruptedState((prev) => ({ ...prev, exported: true }));
-                }
-              }}
-              className="theme-btn-primary flex w-full items-center justify-center gap-2 py-2.5 text-xs"
-            >
-              <Download className="h-3.5 w-3.5" />
-              <span>导出原始损坏数据</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                clearCorruptedBackup(corruptedState.backupKey);
-                setCorruptedState({ active: false, backupKey: null, error: null, exported: false });
-              }}
-              className="theme-btn-ghost w-full py-2.5 text-xs text-danger"
-            >
-              忽略并初始化为默认状态
-            </button>
-          </div>
-        </div>
-      </div>
+      <CorruptedStateView
+        corruptedState={corruptedState}
+        exitToastVisible={exitToastVisible}
+        theme={state.theme}
+        onExportRaw={async () => {
+          const ok = await exportRawLocalStorageBackup(corruptedState.backupKey);
+          if (ok) {
+            setCorruptedState((prev) => ({ ...prev, exported: true }));
+          }
+        }}
+        onResetCorrupted={() => {
+          clearCorruptedBackup(corruptedState.backupKey);
+          setCorruptedState({ active: false, backupKey: null, error: null, exported: false });
+        }}
+      />
     );
   }
 
@@ -1962,46 +1388,37 @@ export default function App() {
     return (
       <div>
         <SubtleScrollIndicator className="fixed bottom-[calc(4.75rem+var(--safe-bottom))] right-[4px] top-[calc(var(--safe-top)+4.25rem)] md:bottom-3 md:top-3" />
-      {exitToastNode}
-        <OnboardingWizard
-          theme={state.theme}
-          userName={state.userName}
-          restTime={state.restTime}
-          activePersonaId={state.activePersonaId}
-          personas={personas}
-          apiConfig={state.apiConfig}
-          deviceInsights={state.deviceInsights}
-          onSyncInsights={handleSyncInsights}
-          onChangeTheme={handleSetTheme}
-          onChangeUserName={(userName) => setState((prev) => ({ ...prev, userName }))}
-          onChangeRestTime={(restTime) => setState((prev) => ({ ...prev, restTime }))}
-          onChangePersona={(activePersonaId) =>
-            setState((prev) => ({ ...prev, activePersonaId }))
-          }
-          onChangeApiConfig={(patch) =>
-            setState((prev) => ({
-              ...prev,
-              apiConfig: { ...prev.apiConfig, ...patch },
-            }))
-          }
-          onComplete={() => setState((prev) => ({ ...prev, onboardingCompleted: true }))}
-        />
+        <ExitToast visible={exitToastVisible} theme={state.theme} />
+        <Suspense fallback={null}>
+          <OnboardingWizard
+            theme={state.theme}
+            userName={state.userName}
+            restTime={state.restTime}
+            activePersonaId={state.activePersonaId}
+            personas={personas}
+            apiConfig={state.apiConfig}
+            deviceInsights={state.deviceInsights}
+            onSyncInsights={handleSyncInsights}
+            onChangeTheme={handleSetTheme}
+            onChangeUserName={(userName) => setState((prev) => ({ ...prev, userName }))}
+            onChangeRestTime={(restTime) => setState((prev) => ({ ...prev, restTime }))}
+            onChangePersona={(activePersonaId) =>
+              setState((prev) => ({ ...prev, activePersonaId }))
+            }
+            onChangeApiConfig={(patch) =>
+              setState((prev) => ({
+                ...prev,
+                apiConfig: { ...prev.apiConfig, ...patch },
+              }))
+            }
+            onComplete={() => setState((prev) => ({ ...prev, onboardingCompleted: true }))}
+          />
+        </Suspense>
       </div>
     );
   }
 
   const isPrts = state.theme === 'prts';
-  const activeNavIndex = Math.max(
-    0,
-    NAV_ITEMS.findIndex((item) => item.id === activeTab)
-  );
-  const sidebarMainIndex = SIDEBAR_MAIN_NAV.findIndex((item) => item.id === activeTab);
-  if (sidebarMainIndex >= 0) {
-    lastSidebarMainIndexRef.current = sidebarMainIndex;
-  }
-  const trackedSidebarIndex =
-    sidebarMainIndex >= 0 ? sidebarMainIndex : lastSidebarMainIndexRef.current;
-
   const cloudTtsReady =
     state.ttsConfig?.engine === 'cloud' && Boolean(state.ttsConfig?.apiKey?.trim());
 
@@ -2014,512 +1431,310 @@ export default function App() {
       onDisableAmbient={handleAmbientTimerEnd}
       onBroadcastListened={handleBroadcastListened}
     >
-    <div className="app-shell flex flex-col md:flex-row">
-      <AchievementToast toast={toastQueue[0] || null} theme={state.theme} />
-      {/* Landscape / Tablet / Desktop Left Sidebar (>=768px) */}
-      <aside
-        className={`hidden md:sticky md:top-0 md:flex md:h-[100dvh] md:w-[4.75rem] md:shrink-0 md:flex-col md:justify-between md:px-2.5 md:pb-[calc(1.25rem+var(--safe-bottom))] md:pt-[calc(1.25rem+var(--safe-top))] lg:w-[14.5rem] lg:px-4 ${
-          isPrts ? 'md:border-r md:border-line' : 'md:border-r md:border-white/[0.05]'
-        } bg-bg/95`}
-      >
-        <div className="space-y-5">
-          <div className="flex items-center justify-center lg:justify-start lg:px-2">
-            {isPrts ? (
-              <div className="flex items-center gap-2.5">
-                <RhodesMark size={28} />
-                <div className="hidden leading-tight lg:block">
-                  <div className="meta-label text-xs font-bold tracking-widest text-ink">
-                    RHODES<span className="mx-1 text-accent">//</span>PRTS
-                  </div>
-                  <div className="flex items-center gap-1.5 text-[0.625rem] text-ink-muted">
-                    <span className="prts-online" />
-                    终端已连接
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-accent-soft text-accent">
-                  <Radio className="h-4 w-4" />
-                </div>
-                <div className="hidden leading-tight lg:block">
-                  <div className="text-sm font-semibold tracking-wide text-ink">晚间简报</div>
-                  <div className="text-[0.625rem] text-ink-muted">Evening Log</div>
-                </div>
-              </div>
-            )}
-          </div>
+      <div className="app-shell flex flex-col md:flex-row">
+        <AchievementToast toast={currentToast} theme={state.theme} />
 
-          <nav className="relative flex flex-col gap-1" aria-label="主导航">
-            {isPrts && (
-              <span
-                aria-hidden="true"
-                style={{
-                  transform: `translateY(calc(${trackedSidebarIndex} * 2.75rem))`,
-                }}
-                className="pointer-events-none absolute left-1.5 top-0 z-10 flex h-10 items-center transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
-              >
-                <span
-                  className={`h-4 w-[3px] rounded-full bg-accent/90 shadow-[0_0_8px_rgba(34,187,255,0.55)] transition-[transform,opacity] duration-200 ${
-                    sidebarMainIndex >= 0
-                      ? 'scale-y-100 opacity-100'
-                      : 'scale-y-50 opacity-0'
-                  }`}
-                />
-              </span>
-            )}
-            {SIDEBAR_MAIN_NAV.map((item) => {
-              const Icon = item.icon;
-              const active = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => navigateTab(item.id)}
-                  title={isPrts ? item.prts : item.label}
-                  className={`relative flex h-10 items-center justify-center gap-3 rounded-xl px-2.5 text-xs transition-colors duration-200 lg:justify-start lg:pl-4 lg:pr-3 ${
-                    active
-                      ? isPrts
-                        ? 'bg-accent-soft font-medium text-accent ring-1 ring-inset ring-accent/25'
-                        : 'bg-accent-soft font-medium text-accent'
-                      : 'text-ink-muted hover:bg-card hover:text-ink'
-                  }`}
-                >
-                  <Icon className="h-[1.125rem] w-[1.125rem] shrink-0" strokeWidth={active ? 2.2 : 1.75} />
-                  <span className="hidden lg:inline">
-                    {isPrts ? item.prts : item.label}
-                  </span>
-                  {isPrts && (
-                    <span className="meta-label ml-auto hidden text-[0.5625rem] opacity-60 lg:inline">
-                      {item.code}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-
-        {/* Bottom utility cluster: Settings + Theme Switcher */}
-        <div className="flex flex-col items-center gap-2.5 border-t border-line-subtle pt-3 lg:items-stretch">
-          {SETTINGS_NAV_ITEM && (() => {
-            const Icon = SETTINGS_NAV_ITEM.icon;
-            const active = activeTab === SETTINGS_NAV_ITEM.id;
-            return (
-              <button
-                type="button"
-                onClick={() => navigateTab(SETTINGS_NAV_ITEM.id)}
-                title={isPrts ? SETTINGS_NAV_ITEM.prts : SETTINGS_NAV_ITEM.label}
-                className={`relative flex h-10 w-full items-center justify-center gap-3 rounded-xl px-2.5 text-xs transition-colors duration-200 lg:justify-start lg:pl-4 lg:pr-3 ${
-                  active
-                    ? isPrts
-                      ? 'bg-accent-soft font-medium text-accent ring-1 ring-inset ring-accent/25'
-                      : 'bg-accent-soft font-medium text-accent'
-                    : 'text-ink-muted hover:bg-card hover:text-ink'
-                }`}
-              >
-                {isPrts && (
-                  <span
-                    aria-hidden="true"
-                    className={`pointer-events-none absolute left-1.5 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-full bg-accent/90 shadow-[0_0_8px_rgba(34,187,255,0.55)] transition-[transform,opacity] duration-200 ${
-                      active ? 'scale-y-100 opacity-100' : 'scale-y-50 opacity-0'
-                    }`}
-                  />
-                )}
-                <Icon className="h-[1.125rem] w-[1.125rem] shrink-0" strokeWidth={active ? 2.2 : 1.75} />
-                <span className="hidden lg:inline">
-                  {isPrts ? SETTINGS_NAV_ITEM.prts : SETTINGS_NAV_ITEM.label}
-                </span>
-                {isPrts && (
-                  <span className="meta-label ml-auto hidden text-[0.5625rem] opacity-60 lg:inline">
-                    {SETTINGS_NAV_ITEM.code}
-                  </span>
-                )}
-              </button>
-            );
-          })()}
-
-          <ThemeToggle
-            theme={state.theme}
-            onToggle={handleToggleTheme}
-            onSelectTheme={handleSetTheme}
-            sidebarMode
-          />
-        </div>
-      </aside>
-
-      {/* Main Column */}
-      <div className="flex min-w-0 flex-1 flex-col md:pt-[var(--safe-top)]">
-        {isPrts && <div className="prts-stripe hidden w-full md:block" />}
-        {/* Sticky Minimal Top Header (Mobile & Foldable <768px; >=768px uses left sidebar) */}
-        <header className="top-safe-header sticky top-0 z-20 w-full bg-bg/92 backdrop-blur-md md:hidden">
-          <div className="mx-auto flex w-full max-w-[680px] items-center justify-between px-5 py-3.5">
-            <div className="flex items-center gap-2">
-              {isPrts ? (
-                <>
-                  <RhodesMark size={28} />
-                  <div className="leading-tight">
-                    <div className="meta-label text-xs font-bold tracking-widest text-ink">
-                      RHODES ISLAND<span className="mx-1 text-accent">//</span>PRTS
-                    </div>
-                    <div className="flex items-center gap-1.5 text-[0.625rem] text-ink-muted">
-                      <span className="prts-online" />
-                      罗德岛终端 · 已连接
-                    </div>
-                  </div>
-                </>
-              ) : (
-                <span className="text-sm font-medium tracking-wide text-ink">晚间简报</span>
-              )}
-            </div>
-
-            <ThemeToggle
-              theme={state.theme}
-              onToggle={handleToggleTheme}
-              onSelectTheme={handleSetTheme}
-              compact
-            />
-          </div>
-          {isPrts && <div className="prts-stripe w-full" />}
-        </header>
-        {storageWarning && (
-          <div className="flex flex-wrap items-center justify-between gap-2 bg-danger/15 px-4 py-2 text-[0.6875rem] text-danger">
-            <span>{storageWarning}</span>
-            <div className="flex items-center gap-3 shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  exportRawLocalStorageBackup();
-                }}
-                className="font-medium underline"
-              >
-                导出备份
-              </button>
-              <button
-                type="button"
-                onClick={() => setStorageWarning('')}
-                className="underline opacity-80"
-              >
-                知道了
-              </button>
-            </div>
-          </div>
-        )}
-        {draftRestored && activeTab === 'record' && (
-          <div className="flex flex-wrap items-center justify-between gap-2 bg-accent-soft px-4 py-2 text-[0.6875rem] text-accent">
-            <span>已自动恢复上次未保存的草稿。</span>
-            <div className="flex items-center gap-3 shrink-0">
-              <button
-                type="button"
-                onClick={handleDiscardDraft}
-                className="underline opacity-85 hover:opacity-100"
-              >
-                丢弃草稿
-              </button>
-              <button
-                type="button"
-                onClick={() => setDraftRestored(false)}
-                className="font-medium underline"
-              >
-                知道了
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Main Content */}
-        <main
-          ref={mainContentRef}
-          className="mx-auto w-full max-w-[680px] flex-1 md:max-w-[65rem] md:px-3 md:pt-3 lg:px-8 lg:pt-5"
-        >
-        {medalDevOpen && (
-          <DevLabView
-            theme={state.theme}
-            achievements={state.achievements}
-            onDevAction={handleMedalDevAction}
-            onInspectMedal={setDevInspectTarget}
-            onBack={() => setMedalDevOpen(false)}
-          />
-        )}
-
-        {!medalDevOpen && activeTab === 'record' && (
-          <RecordView
-            theme={state.theme}
-            userName={state.userName}
-            restTime={state.restTime}
-            entry={draftEntry}
-            bodyTagsPool={bodyTagsPool}
-            anniversaries={state.anniversaries || []}
-            todayUncompletedTasks={todayUncompletedTasks}
-            quoteConfig={state.quoteConfig}
-            deviceInsights={state.deviceInsights}
-            dueCapsules={dueCapsules}
-            capsuleCount={(state.capsules || []).length}
-            achievements={state.achievements}
-            zeroInputLoading={zeroInputLoading}
-            onZeroInputBriefing={handleZeroInputBriefing}
-            onOpenCapsules={() => setCapsuleDrawerOpen(true)}
-            onManualCheckIn={handleManualCheckIn}
-            onFragmentsChange={handleFragmentsChange}
-            onQuoteChange={setWidgetQuote}
-            quickNoteFocusSignal={quickNoteFocusSignal}
-            onConsumedQuickNoteFocus={() => setQuickNoteFocusSignal(0)}
-            onUpdateEntry={handleUpdateDraft}
-            onSaveEntry={handleSaveEntry}
-            onAddBodyTag={handleAddBodyTag}
-            onToggleSchedule={handleToggleSchedule}
-            onGoSchedule={() => navigateTab('schedule')}
-            onOpenAnniversaries={handleOpenAnniversaries}
-            onGoBroadcast={() => navigateTab('broadcast')}
-            onBackToToday={handleBackToToday}
-            savedFlash={savedFlash}
-            saveError={saveError}
-          />
-        )}
-
-        {!medalDevOpen && activeTab === 'schedule' && (
-          <ScheduleView
-            theme={state.theme}
-            schedules={state.schedules || []}
-            anniversaries={state.anniversaries || []}
-            onAddSchedule={handleAddSchedule}
-            onToggleSchedule={handleToggleSchedule}
-            onDeleteSchedule={handleDeleteSchedule}
-            onAddAnniversary={handleAddAnniversary}
-            onDeleteAnniversary={handleDeleteAnniversary}
-            initialOpenAnniversary={openAnniversaryFlag}
-            onConsumedOpenAnniversary={() => setOpenAnniversaryFlag(false)}
-          />
-        )}
-
-        {/* Keep BroadcastView mounted while hidden so switching tabs never interrupts voice or drops an in-flight API generation */}
-        <div className={!medalDevOpen && activeTab === 'broadcast' ? 'block' : 'hidden'}>
-          <BroadcastView
-            theme={state.theme}
-            userName={state.userName}
-            restTime={state.restTime}
-            entry={broadcastEntry}
-            allEntries={state.entries}
-            schedules={state.schedules || []}
-            anniversaries={state.anniversaries || []}
-            activePersona={activePersona}
-            avatars={state.avatars || {}}
-            apiConfig={state.apiConfig}
-            weatherConfig={state.weatherConfig}
-            ttsConfig={state.ttsConfig}
-            ambientConfig={state.ambientConfig}
-            dueCapsules={dueCapsules}
-            autoGenerateSignal={autoBroadcastSignal}
-            stopAudioSignal={stopAudioSignal}
-            deviceInsights={state.deviceInsights}
-            flipToMuteEnabled={state.flipToMuteEnabled !== false}
-            easterEggUnlocked={Boolean(state.easterEggUnlocked)}
-            achievements={state.achievements}
-            broadcasts={state.broadcasts}
-            ttsRate={state.ttsRate}
-            ttsVoiceURI={state.ttsVoiceURI}
-            onChangeTtsRate={(ttsRate) => setState((prev) => ({ ...prev, ttsRate }))}
-            onChangeTtsVoiceURI={(ttsVoiceURI) => setState((prev) => ({ ...prev, ttsVoiceURI }))}
-            onChangeWeatherCache={(cached) =>
-              setState((prev) => ({
-                ...prev,
-                weatherConfig: { ...prev.weatherConfig, cached },
-              }))
-            }
-            onChangeAmbientConfig={(patch) =>
-              setState((prev) => ({
-                ...prev,
-                ambientConfig: { ...prev.ambientConfig, ...patch },
-              }))
-            }
-            onCommitEntry={handleCommitEntry}
-            onUpdateEntryMemory={handleUpdateEntryMemory}
-            onScheduleMorningPush={handleScheduleMorningPush}
-            onSyncInsights={handleSyncInsights}
-            onToggleSchedule={handleToggleSchedule}
-            onGoSchedule={() => navigateTab('schedule')}
-            onOpenCapsules={() => setCapsuleDrawerOpen(true)}
-            onAddBroadcast={handleAddBroadcast}
-            onGoSettings={() => navigateTab('settings')}
-          />
-        </div>
-
-        {!medalDevOpen && activeTab === 'history' && (
-          <HistoryView
-            theme={state.theme}
-            entries={state.entries}
-            broadcasts={state.broadcasts}
-            achievements={state.achievements}
-            onManualCheckIn={handleManualCheckIn}
-            onSelectEntry={handleSelectHistoryEntry}
-            onDeleteEntry={handleDeleteEntry}
-          />
-        )}
-
-        {!medalDevOpen && activeTab === 'settings' && (
-          <SettingsView
-            state={state}
-            personas={personas}
-            activePersona={activePersona}
-            onChangeTheme={handleSetTheme}
-            onChangeUserName={(userName) => setState((prev) => ({ ...prev, userName }))}
-            onChangeRestTime={(restTime) => setState((prev) => ({ ...prev, restTime }))}
-            onSelectPersona={(activePersonaId) =>
-              setState((prev) => ({ ...prev, activePersonaId }))
-            }
-            onAddPersonas={handleAddPersonas}
-            onDeletePersona={handleDeletePersona}
-            onSetAvatar={handleSetAvatar}
-            onChangeApiConfig={(patch) =>
-              setState((prev) => ({
-                ...prev,
-                apiConfig: { ...prev.apiConfig, ...patch },
-              }))
-            }
-            onChangeWeatherConfig={(patch) =>
-              setState((prev) => ({
-                ...prev,
-                weatherConfig: { ...prev.weatherConfig, ...patch },
-              }))
-            }
-            onChangeTtsConfig={(patch) =>
-              setState((prev) => ({
-                ...prev,
-                ttsConfig: { ...prev.ttsConfig, ...patch },
-              }))
-            }
-            onChangeTtsRate={(ttsRate) => setState((prev) => ({ ...prev, ttsRate }))}
-            onChangeFlipToMute={(flipToMuteEnabled) =>
-              setState((prev) => ({ ...prev, flipToMuteEnabled }))
-            }
-            onChangeQuoteConfig={(patch) =>
-              setState((prev) => ({
-                ...prev,
-                quoteConfig: { ...prev.quoteConfig, ...patch },
-              }))
-            }
-            onChangeMorningPushConfig={(patch) =>
-              setState((prev) => ({
-                ...prev,
-                morningPushConfig: { ...prev.morningPushConfig, ...patch },
-              }))
-            }
-            onScheduleMorningPush={handleScheduleMorningPush}
-            onSyncInsights={handleSyncInsights}
-            onChangeChargeInviteConfig={(patch) =>
-              setState((prev) => ({
-                ...prev,
-                chargeInviteConfig: { ...prev.chargeInviteConfig, ...patch },
-              }))
-            }
-            onRestoreBackup={handleRestoreBackup}
-            onOpenAnniversaries={handleOpenAnniversaries}
-            onUnlockEasterEgg={() =>
-              setState((prev) => {
-                const prevAch = normalizeAchievements(prev.achievements);
-                const nextState = {
-                  ...prev,
-                  easterEggUnlocked: true,
-                  achievements: {
-                    ...prevAch,
-                    stats: { ...prevAch.stats, aboutEasterEgg: true },
-                  },
-                };
-                const { achievements, events } = evaluateAchievements(nextState, {
-                  currentEntry: draftEntry,
-                });
-                enqueueAchievementToasts(events);
-                return { ...nextState, achievements };
-              })
-            }
-            onPauseAmbientForAbout={() =>
-              setState((prev) => ({
-                ...prev,
-                ambientConfig: { ...prev.ambientConfig, enabled: false },
-              }))
-            }
-            onOpenMedalDevLab={() => setMedalDevOpen(true)}
-            onRestartOnboarding={() =>
-              setState((prev) => ({ ...prev, onboardingCompleted: false }))
-            }
-            onResetAll={handleResetAll}
-          />
-        )}
-        </main>
-      </div>
-
-      <CapsuleDrawer
-        open={capsuleDrawerOpen}
-        onClose={() => setCapsuleDrawerOpen(false)}
-        theme={state.theme}
-        todayKey={todayKey}
-        capsules={state.capsules || []}
-        onAddCapsule={handleAddCapsule}
-        onMarkOpened={handleMarkCapsuleOpened}
-        onDeleteCapsule={handleDeleteCapsule}
-        onPauseAmbient={() =>
-          setState((prev) => ({
-            ...prev,
-            ambientConfig: { ...prev.ambientConfig, enabled: false },
-          }))
-        }
-      />
-
-      {devInspectTarget && (
-        <MedalInspectModal
-          medal={devInspectTarget.medal}
-          record={devInspectTarget.record}
-          stats={state.achievements?.stats || {}}
-          medals={state.achievements?.medals || {}}
+        <DesktopSidebar
           theme={state.theme}
-          onClose={() => setDevInspectTarget(null)}
+          activeTab={activeTab}
+          onNavigateTab={navigateTab}
+          onToggleTheme={handleToggleTheme}
+          onSelectTheme={handleSetTheme}
         />
-      )}
 
-      {/* Full-bleed Fixed Bottom Navigation (<768px only; hidden while mobile soft keyboard is open) */}
-      <nav
-        className={`bottom-safe-nav fixed inset-x-0 bottom-0 z-30 w-full bg-bg/92 px-3 pt-2 backdrop-blur-md md:hidden ${
-          virtualKeyboardOpen ? 'hidden' : ''
-        } ${
-          isPrts ? 'border-t border-line' : 'border-t border-white/[0.04]'
-        }`}
-      >
-        <div className="relative mx-auto grid w-full max-w-[560px] grid-cols-5">
-          {isPrts && (
-            <span
-              aria-hidden="true"
-              style={{
-                transform: `translateX(${activeNavIndex * 100}%)`,
-              }}
-              className="pointer-events-none absolute left-0 top-0 flex w-1/5 justify-center transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
-            >
-              <span className="h-[2.5px] w-7 rounded-full bg-accent/90 shadow-[0_0_8px_rgba(34,187,255,0.6)]" />
-            </span>
-          )}
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => navigateTab(item.id)}
-                className={`relative flex flex-col items-center justify-center gap-1 py-2 text-[0.6875rem] transition-colors duration-200 ${
-                  active ? 'text-accent' : 'text-ink-muted hover:text-ink-secondary'
-                }`}
-              >
-                <Icon className="h-[1.125rem] w-[1.125rem]" strokeWidth={active ? 2.2 : 1.75} />
-                <span className={isPrts ? 'meta-label text-[0.625rem]' : 'font-medium'}>
-                  {isPrts ? item.prts : item.label}
-                </span>
-              </button>
-            );
-          })}
+        <div className="flex min-w-0 flex-1 flex-col md:pt-[var(--safe-top)]">
+          {isPrts && <div className="prts-stripe hidden w-full md:block" />}
+
+          <MobileTopHeader
+            theme={state.theme}
+            onToggleTheme={handleToggleTheme}
+            onSelectTheme={handleSetTheme}
+          />
+
+          <AppStatusBanners
+            storageWarning={storageWarning}
+            draftRestored={draftRestored}
+            activeTab={activeTab}
+            onExportBackup={() => exportRawLocalStorageBackup()}
+            onDismissWarning={() => setStorageWarning('')}
+            onDiscardDraft={handleDiscardDraft}
+            onDismissDraftRestored={() => setDraftRestored(false)}
+          />
+
+          <main
+            ref={mainContentRef}
+            className="mx-auto w-full max-w-[680px] flex-1 md:max-w-[65rem] md:px-3 md:pt-3 lg:px-8 lg:pt-5"
+          >
+            {medalDevOpen && (
+              <Suspense fallback={null}>
+                <DevLabView
+                  theme={state.theme}
+                  achievements={state.achievements}
+                  onDevAction={handleMedalDevAction}
+                  onInspectMedal={setDevInspectTarget}
+                  onBack={() => setMedalDevOpen(false)}
+                />
+              </Suspense>
+            )}
+
+            {!medalDevOpen && activeTab === 'record' && (
+              <RecordView
+                theme={state.theme}
+                userName={state.userName}
+                restTime={state.restTime}
+                entry={draftEntry}
+                bodyTagsPool={bodyTagsPool}
+                anniversaries={state.anniversaries || []}
+                todayUncompletedTasks={todayUncompletedTasks}
+                quoteConfig={state.quoteConfig}
+                deviceInsights={state.deviceInsights}
+                dueCapsules={dueCapsules}
+                capsuleCount={(state.capsules || []).length}
+                achievements={state.achievements}
+                zeroInputLoading={zeroInputLoading}
+                onZeroInputBriefing={handleZeroInputBriefing}
+                onOpenCapsules={openCapsuleDrawer}
+                onManualCheckIn={handleManualCheckIn}
+                onFragmentsChange={handleFragmentsChange}
+                onQuoteChange={setWidgetQuote}
+                quickNoteFocusSignal={quickNoteFocusSignal}
+                onConsumedQuickNoteFocus={() => setQuickNoteFocusSignal(0)}
+                onUpdateEntry={handleUpdateDraft}
+                onSaveEntry={handleSaveEntry}
+                onAddBodyTag={handleAddBodyTag}
+                onToggleSchedule={handleToggleSchedule}
+                onGoSchedule={() => navigateTab('schedule')}
+                onOpenAnniversaries={handleOpenAnniversaries}
+                onGoBroadcast={() => navigateTab('broadcast')}
+                onBackToToday={handleBackToToday}
+                savedFlash={savedFlash}
+                saveError={saveError}
+              />
+            )}
+
+            {!medalDevOpen && activeTab === 'schedule' && (
+              <Suspense fallback={null}>
+                <ScheduleView
+                  theme={state.theme}
+                  schedules={state.schedules || []}
+                  anniversaries={state.anniversaries || []}
+                  onAddSchedule={handleAddSchedule}
+                  onToggleSchedule={handleToggleSchedule}
+                  onDeleteSchedule={handleDeleteSchedule}
+                  onAddAnniversary={handleAddAnniversary}
+                  onDeleteAnniversary={handleDeleteAnniversary}
+                  initialOpenAnniversary={openAnniversaryFlag}
+                  onConsumedOpenAnniversary={() => setOpenAnniversaryFlag(false)}
+                />
+              </Suspense>
+            )}
+
+            {/* Keep BroadcastView mounted while hidden so switching tabs never interrupts voice or drops an in-flight API generation */}
+            <div className={!medalDevOpen && activeTab === 'broadcast' ? 'block' : 'hidden'}>
+              <BroadcastView
+                theme={state.theme}
+                userName={state.userName}
+                restTime={state.restTime}
+                entry={broadcastEntry}
+                allEntries={state.entries}
+                schedules={state.schedules || []}
+                anniversaries={state.anniversaries || []}
+                activePersona={activePersona}
+                avatars={state.avatars || {}}
+                apiConfig={state.apiConfig}
+                weatherConfig={state.weatherConfig}
+                ttsConfig={state.ttsConfig}
+                ambientConfig={state.ambientConfig}
+                dueCapsules={dueCapsules}
+                autoGenerateSignal={autoBroadcastSignal}
+                stopAudioSignal={stopAudioSignal}
+                deviceInsights={state.deviceInsights}
+                flipToMuteEnabled={state.flipToMuteEnabled !== false}
+                easterEggUnlocked={Boolean(state.easterEggUnlocked)}
+                achievements={state.achievements}
+                broadcasts={state.broadcasts}
+                ttsRate={state.ttsRate}
+                ttsVoiceURI={state.ttsVoiceURI}
+                onChangeTtsRate={(ttsRate) => setState((prev) => ({ ...prev, ttsRate }))}
+                onChangeTtsVoiceURI={(ttsVoiceURI) =>
+                  setState((prev) => ({ ...prev, ttsVoiceURI }))
+                }
+                onChangeWeatherCache={(cached) =>
+                  setState((prev) => ({
+                    ...prev,
+                    weatherConfig: { ...prev.weatherConfig, cached },
+                  }))
+                }
+                onChangeAmbientConfig={(patch) =>
+                  setState((prev) => ({
+                    ...prev,
+                    ambientConfig: { ...prev.ambientConfig, ...patch },
+                  }))
+                }
+                onCommitEntry={handleCommitEntry}
+                onUpdateEntryMemory={handleUpdateEntryMemory}
+                onScheduleMorningPush={handleScheduleMorningPush}
+                onSyncInsights={handleSyncInsights}
+                onToggleSchedule={handleToggleSchedule}
+                onGoSchedule={() => navigateTab('schedule')}
+                onOpenCapsules={openCapsuleDrawer}
+                onAddBroadcast={handleAddBroadcast}
+                onGoSettings={() => navigateTab('settings')}
+              />
+            </div>
+
+            {!medalDevOpen && activeTab === 'history' && (
+              <Suspense fallback={null}>
+                <HistoryView
+                  theme={state.theme}
+                  entries={state.entries}
+                  broadcasts={state.broadcasts}
+                  achievements={state.achievements}
+                  onManualCheckIn={handleManualCheckIn}
+                  onSelectEntry={handleSelectHistoryEntry}
+                  onDeleteEntry={handleDeleteEntry}
+                />
+              </Suspense>
+            )}
+
+            {!medalDevOpen && activeTab === 'settings' && (
+              <Suspense fallback={null}>
+                <SettingsView
+                  state={state}
+                  personas={personas}
+                  activePersona={activePersona}
+                  onChangeTheme={handleSetTheme}
+                  onChangeUserName={(userName) => setState((prev) => ({ ...prev, userName }))}
+                  onChangeRestTime={(restTime) => setState((prev) => ({ ...prev, restTime }))}
+                  onSelectPersona={(activePersonaId) =>
+                    setState((prev) => ({ ...prev, activePersonaId }))
+                  }
+                  onAddPersonas={handleAddPersonas}
+                  onDeletePersona={handleDeletePersona}
+                  onSetAvatar={handleSetAvatar}
+                  onChangeApiConfig={(patch) =>
+                    setState((prev) => ({
+                      ...prev,
+                      apiConfig: { ...prev.apiConfig, ...patch },
+                    }))
+                  }
+                  onChangeWeatherConfig={(patch) =>
+                    setState((prev) => ({
+                      ...prev,
+                      weatherConfig: { ...prev.weatherConfig, ...patch },
+                    }))
+                  }
+                  onChangeTtsConfig={(patch) =>
+                    setState((prev) => ({
+                      ...prev,
+                      ttsConfig: { ...prev.ttsConfig, ...patch },
+                    }))
+                  }
+                  onChangeTtsRate={(ttsRate) => setState((prev) => ({ ...prev, ttsRate }))}
+                  onChangeFlipToMute={(flipToMuteEnabled) =>
+                    setState((prev) => ({ ...prev, flipToMuteEnabled }))
+                  }
+                  onChangeQuoteConfig={(patch) =>
+                    setState((prev) => ({
+                      ...prev,
+                      quoteConfig: { ...prev.quoteConfig, ...patch },
+                    }))
+                  }
+                  onChangeMorningPushConfig={(patch) =>
+                    setState((prev) => ({
+                      ...prev,
+                      morningPushConfig: { ...prev.morningPushConfig, ...patch },
+                    }))
+                  }
+                  onScheduleMorningPush={handleScheduleMorningPush}
+                  onSyncInsights={handleSyncInsights}
+                  onChangeChargeInviteConfig={(patch) =>
+                    setState((prev) => ({
+                      ...prev,
+                      chargeInviteConfig: { ...prev.chargeInviteConfig, ...patch },
+                    }))
+                  }
+                  onRestoreBackup={handleRestoreBackup}
+                  onOpenAnniversaries={handleOpenAnniversaries}
+                  onUnlockEasterEgg={() =>
+                    setState((prev) => {
+                      const prevAch = normalizeAchievements(prev.achievements);
+                      const nextState = {
+                        ...prev,
+                        easterEggUnlocked: true,
+                        achievements: {
+                          ...prevAch,
+                          stats: { ...prevAch.stats, aboutEasterEgg: true },
+                        },
+                      };
+                      const { achievements, events } = evaluateAchievements(nextState, {
+                        currentEntry: draftEntry,
+                      });
+                      enqueueAchievementToasts(events);
+                      return { ...nextState, achievements };
+                    })
+                  }
+                  onPauseAmbientForAbout={() =>
+                    setState((prev) => ({
+                      ...prev,
+                      ambientConfig: { ...prev.ambientConfig, enabled: false },
+                    }))
+                  }
+                  onOpenMedalDevLab={() => setMedalDevOpen(true)}
+                  onRestartOnboarding={() =>
+                    setState((prev) => ({ ...prev, onboardingCompleted: false }))
+                  }
+                  onResetAll={handleResetAll}
+                />
+              </Suspense>
+            )}
+          </main>
         </div>
-      </nav>
-      <SubtleScrollIndicator className="fixed bottom-[calc(4.75rem+var(--safe-bottom))] right-[4px] top-[calc(var(--safe-top)+4.25rem)] md:bottom-3 md:top-3" />
-      {exitToastNode}
-    </div>
+
+        {capsuleDrawerMounted && (
+          <Suspense fallback={null}>
+            <CapsuleDrawer
+              open={capsuleDrawerOpen}
+              onClose={() => setCapsuleDrawerOpen(false)}
+              theme={state.theme}
+              todayKey={todayKey}
+              capsules={state.capsules || []}
+              onAddCapsule={handleAddCapsule}
+              onMarkOpened={handleMarkCapsuleOpened}
+              onDeleteCapsule={handleDeleteCapsule}
+              onPauseAmbient={() =>
+                setState((prev) => ({
+                  ...prev,
+                  ambientConfig: { ...prev.ambientConfig, enabled: false },
+                }))
+              }
+            />
+          </Suspense>
+        )}
+
+        {devInspectTarget && (
+          <Suspense fallback={null}>
+            <MedalInspectModal
+              medal={devInspectTarget.medal}
+              record={devInspectTarget.record}
+              stats={state.achievements?.stats || {}}
+              medals={state.achievements?.medals || {}}
+              theme={state.theme}
+              onClose={() => setDevInspectTarget(null)}
+            />
+          </Suspense>
+        )}
+
+        <MobileBottomNav
+          theme={state.theme}
+          activeTab={activeTab}
+          virtualKeyboardOpen={virtualKeyboardOpen}
+          onNavigateTab={navigateTab}
+        />
+
+        <SubtleScrollIndicator className="fixed bottom-[calc(4.75rem+var(--safe-bottom))] right-[4px] top-[calc(var(--safe-top)+4.25rem)] md:bottom-3 md:top-3" />
+        <ExitToast visible={exitToastVisible} theme={state.theme} />
+      </div>
     </AudioProvider>
   );
 }

@@ -3,6 +3,7 @@ dist
 .DS_Store
 *.local
 .vscode
+.idea/
 
 # Signing keys, local Gradle config & secrets
 *.jks
