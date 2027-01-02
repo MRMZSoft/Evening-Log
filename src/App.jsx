@@ -1903,7 +1903,7 @@ export default function App() {
   if (corruptedState.active) {
     return (
       <div className="flex min-h-[100dvh] w-full items-center justify-center px-5 pb-[calc(2.5rem+var(--safe-bottom))] pt-[calc(2.5rem+var(--safe-top))]">
-        <SubtleScrollIndicator className="fixed bottom-[calc(4.75rem+var(--safe-bottom))] right-[3px] top-[calc(var(--safe-top)+4.25rem)] md:bottom-3 md:top-3" />
+        <SubtleScrollIndicator className="fixed bottom-[calc(4.75rem+var(--safe-bottom))] right-[4px] top-[calc(var(--safe-top)+4.25rem)] md:bottom-3 md:top-3" />
       {exitToastNode}
         <div className="surface-card w-full max-w-[28.75rem] space-y-4 p-5 text-xs md:p-6">
           <div className="flex items-start gap-3">
@@ -1961,7 +1961,7 @@ export default function App() {
   if (!state.onboardingCompleted) {
     return (
       <div>
-        <SubtleScrollIndicator className="fixed bottom-[calc(4.75rem+var(--safe-bottom))] right-[3px] top-[calc(var(--safe-top)+4.25rem)] md:bottom-3 md:top-3" />
+        <SubtleScrollIndicator className="fixed bottom-[calc(4.75rem+var(--safe-bottom))] right-[4px] top-[calc(var(--safe-top)+4.25rem)] md:bottom-3 md:top-3" />
       {exitToastNode}
         <OnboardingWizard
           theme={state.theme}
@@ -2517,7 +2517,7 @@ export default function App() {
           })}
         </div>
       </nav>
-      <SubtleScrollIndicator className="fixed bottom-[calc(4.75rem+var(--safe-bottom))] right-[3px] top-[calc(var(--safe-top)+4.25rem)] md:bottom-3 md:top-3" />
+      <SubtleScrollIndicator className="fixed bottom-[calc(4.75rem+var(--safe-bottom))] right-[4px] top-[calc(var(--safe-top)+4.25rem)] md:bottom-3 md:top-3" />
       {exitToastNode}
     </div>
     </AudioProvider>

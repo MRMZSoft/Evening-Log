@@ -433,12 +433,14 @@ body,
 }
 
 .subtle-scroll-thumb {
-  background-color: rgba(226, 228, 233, 0.24);
+  background-color: rgba(226, 228, 233, 0.44);
+  box-shadow: 0 0 4px rgba(0, 0, 0, 0.45);
   will-change: transform, opacity;
 }
 
 [data-theme='prts'] .subtle-scroll-thumb {
-  background-color: rgba(179, 206, 222, 0.28);
+  background-color: rgba(158, 214, 245, 0.48);
+  box-shadow: 0 0 6px rgba(34, 187, 255, 0.22);
 }
 
 /* Fluid page & control fade-in transition */

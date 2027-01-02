@@ -119,7 +119,7 @@ export function SideDrawer({ open, onClose, title, subtitle, children }) {
           </div>
           <SubtleScrollIndicator
             scrollerRef={bodyScrollRef}
-            className="absolute bottom-[max(1rem,var(--safe-bottom))] right-[3px] top-1"
+            className="absolute bottom-[max(1rem,var(--safe-bottom))] right-[4px] top-1"
           />
         </div>
       </aside>
